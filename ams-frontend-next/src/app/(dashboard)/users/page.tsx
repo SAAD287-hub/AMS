@@ -12,6 +12,7 @@ import { tierMeta, relTime, formatListSummary, type User } from "@/lib/userUiSha
 import { useClientPagination } from "@/lib/listPagination";
 import { shouldLoadUserAssignmentSelectors } from "@/lib/userAssignmentSelectors";
 import { API_BASE, apiFetch, type Page } from "@/lib/api";
+import { cachedApiFetch, invalidateApiCache } from "@/lib/apiCache";
 import { useAuth } from "@/contexts/AuthContext";
 import { ADMIN_PERMISSIONS } from "@/lib/adminPermissions";
 import { Button } from "@/components/ui/button";
@@ -394,11 +395,19 @@ export default function UsersPage() {
     setAllUsers(prev => prev.filter(user => user.id !== userId));
   }, []);
 
-  const loadUsers = useCallback(async ({ showLoading = true }: { showLoading?: boolean } = {}) => {
+  const loadUsers = useCallback(async ({ showLoading = true, bypassCache = false }: { showLoading?: boolean; bypassCache?: boolean } = {}) => {
     if (showLoading) setIsLoading(true);
     setFetchError(null);
     try {
-      const data = await apiFetch<Page<User> | User[]>("/api/users/management/");
+      // Second-visit navigations hit the in-session cache and skip the
+      // network round trip entirely. `bypassCache` is set on reloads after
+      // create/edit/delete so admins always see fresh data post-mutation.
+      if (bypassCache) {
+        invalidateApiCache("/api/users/management/");
+      }
+      const data = await cachedApiFetch<Page<User> | User[]>("/api/users/management/", {
+        ttlMs: 60_000,
+      });
       setAllUsers(Array.isArray(data) ? data : data.results);
       return true;
     } catch (err) {
@@ -463,7 +472,7 @@ export default function UsersPage() {
     setSearch("");
     setTierFilter("all");
     setStatusFilter("all");
-    const refreshed = await loadUsers({ showLoading: false });
+    const refreshed = await loadUsers({ showLoading: false, bypassCache: true });
     if (!refreshed) {
       setActionError("User created, but the list could not be refreshed. Reload to resync the list.");
     }
@@ -477,7 +486,7 @@ export default function UsersPage() {
     setSearch("");
     setTierFilter("all");
     setStatusFilter("all");
-    const refreshed = await loadUsers({ showLoading: false });
+    const refreshed = await loadUsers({ showLoading: false, bypassCache: true });
     if (!refreshed) {
       setActionError("User updated, but the list could not be refreshed. Reload to resync the list.");
     }
@@ -495,7 +504,7 @@ export default function UsersPage() {
         method: "PATCH",
         body: JSON.stringify(updates),
       });
-      const refreshed = await loadUsers({ showLoading: false });
+      const refreshed = await loadUsers({ showLoading: false, bypassCache: true });
       if (!refreshed) {
         setActionError("User updated, but the list could not be refreshed. The row was updated locally; reload to resync.");
       }
@@ -531,7 +540,7 @@ export default function UsersPage() {
         method: "DELETE",
       });
       removeUserFromList(user.id);
-      const refreshed = await loadUsers({ showLoading: false });
+      const refreshed = await loadUsers({ showLoading: false, bypassCache: true });
       if (!refreshed) {
         setActionError("User deleted, but the list could not be refreshed. The row has been removed locally; reload to resync the list.");
       }

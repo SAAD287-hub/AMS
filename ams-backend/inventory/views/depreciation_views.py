@@ -231,9 +231,24 @@ class FixedAssetRegisterEntryViewSet(viewsets.ModelViewSet):
                 "quantity": 1,
             })
 
+        # Match Item.get_tracking_type() fallback chain in the ORM: use the
+        # item's own tracking_type when set, otherwise fall back to the
+        # subcategory, then to the parent category. This mirrors the Python
+        # resolution so items created without an explicit tracking_type still
+        # surface here when their category chain says QUANTITY.
+        quantity_tracking_filter = Q(item__tracking_type=TrackingType.QUANTITY) | (
+            Q(item__tracking_type__isnull=True)
+            & (
+                Q(item__category__tracking_type=TrackingType.QUANTITY)
+                | (
+                    Q(item__category__tracking_type__isnull=True)
+                    & Q(item__category__parent_category__tracking_type=TrackingType.QUANTITY)
+                )
+            )
+        )
         batch_quantities = list(ItemBatch.objects.select_related("item", "item__category", "item__category__parent_category").filter(
             fixed_asset_category_filter,
-            item__tracking_type=TrackingType.QUANTITY,
+            quantity_tracking_filter,
             fixed_asset_entry__isnull=True,
         ).annotate(quantity=Sum("stock_records__quantity"))[:200])
         depreciation_contexts = self._build_uncapitalized_depreciation_contexts([

@@ -1,11 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { ListPagination } from "@/components/ListPagination";
 import { ThemedSelect } from "@/components/ThemedSelect";
 import { Topbar } from "@/components/Topbar";
-import { CategoryModal, type CategoryRecord } from "@/components/CategoryModal";
+import { type CategoryRecord } from "@/components/CategoryModal";
+
+// Lazy-load the CategoryModal. Types stay static (compiled away); the
+// runtime component only loads when the user opens create/edit.
+const CategoryModal = dynamic(
+  () => import("@/components/CategoryModal").then(mod => ({ default: mod.CategoryModal })),
+  { ssr: false },
+);
 import { apiFetch, friendlyMessage, type Page } from "@/lib/api";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { useCopilotAction } from "@/hooks/useCopilotAction";
@@ -108,7 +116,7 @@ function RowActions({ onEdit, onDelete, canEdit, canDelete, disabled = false, de
   );
 }
 
-function CategoryRow({ category, isChildrenView, childCount, childNames, trackingSummary, canEdit, canDelete, onOpen, onEdit, onDelete, onAddSubcategory, disabled = false, deleteBusy = false }: { category: CategoryRecord; isChildrenView: boolean; childCount: number; childNames: string[]; trackingSummary: string; canEdit: boolean; canDelete: boolean; onOpen?: () => void; onEdit?: () => void; onDelete?: () => void; onAddSubcategory?: () => void; disabled?: boolean; deleteBusy?: boolean }) {
+const CategoryRow = memo(function CategoryRow({ category, isChildrenView, childCount, childNames, trackingSummary, canEdit, canDelete, onOpen, onEdit, onDelete, onAddSubcategory, disabled = false, deleteBusy = false }: { category: CategoryRecord; isChildrenView: boolean; childCount: number; childNames: string[]; trackingSummary: string; canEdit: boolean; canDelete: boolean; onOpen?: () => void; onEdit?: () => void; onDelete?: () => void; onAddSubcategory?: () => void; disabled?: boolean; deleteBusy?: boolean }) {
   const resolvedType = category.resolved_category_type ?? category.category_type;
   const resolvedTracking = category.resolved_tracking_type ?? category.tracking_type;
 
@@ -172,9 +180,9 @@ function CategoryRow({ category, isChildrenView, childCount, childNames, trackin
       </td>
     </tr>
   );
-}
+});
 
-function CategoryCard({ category, childCount, childNames, trackingSummary, canEdit, canDelete, pageBusy, deleteBusy, onOpen, onEdit, onDelete, onAddSubcategory }: { category: CategoryRecord; childCount: number; childNames: string[]; trackingSummary: string; canEdit: boolean; canDelete: boolean; pageBusy: boolean; deleteBusy: boolean; onOpen?: () => void; onEdit: () => void; onDelete: () => void; onAddSubcategory?: () => void }) {
+const CategoryCard = memo(function CategoryCard({ category, childCount, childNames, trackingSummary, canEdit, canDelete, pageBusy, deleteBusy, onOpen, onEdit, onDelete, onAddSubcategory }: { category: CategoryRecord; childCount: number; childNames: string[]; trackingSummary: string; canEdit: boolean; canDelete: boolean; pageBusy: boolean; deleteBusy: boolean; onOpen?: () => void; onEdit: () => void; onDelete?: () => void; onAddSubcategory?: () => void }) {
   const resolvedType = category.resolved_category_type ?? category.category_type;
   const resolvedTracking = category.resolved_tracking_type ?? category.tracking_type;
 
@@ -265,7 +273,7 @@ function CategoryCard({ category, childCount, childNames, trackingSummary, canEd
       </div>
     </div>
   );
-}
+});
 
 export function CategoryListView({ variant, parentId }: CategoryListViewProps) {
   const router = useRouter();

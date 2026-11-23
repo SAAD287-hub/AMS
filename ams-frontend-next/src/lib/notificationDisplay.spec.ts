@@ -74,7 +74,7 @@ describe("notification display", () => {
     expect(display.headline).toBe("Receipt SE-20260525-0001 needs acknowledgement");
     expect(display.preview).toContain("Central Store to CSIT Store");
     expect(display.preview).toContain("2 line items, 10 units");
-    expect(display.metaParts).toEqual(["15m ago", "Pending acknowledgement", "Receipt", "by finance.user"]);
+    expect(display.metaParts).toEqual(["15m ago", "Pending acknowledgement", "Stock In", "by finance.user"]);
 
     vi.useRealTimers();
   });

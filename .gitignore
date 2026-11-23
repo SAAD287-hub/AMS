@@ -1,0 +1,38 @@
+# PostgreSQL pgvector extension source checked out locally for the DB
+# install; not application code and should not be versioned here.
+pgvector/
+
+# Editor / OS noise
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# Node / Next.js build artefacts
+node_modules/
+.next/
+out/
+
+# Python / Django
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+.venv/
+venv/
+db.sqlite3
+db.sqlite3-journal
+db.sqlite3.*.bak
+.coverage
+htmlcov/
+
+# Local env files
+.env
+.env.local
+*.env
+
+# Media uploads
+media/
+
+# Logs
+*.log

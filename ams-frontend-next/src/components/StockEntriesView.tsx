@@ -1849,52 +1849,62 @@ export function StockEntriesView() {
   useEffect(() => { setPage(1); }, [search, statusFilter, storeScope]);
   useEffect(() => { if (page > totalPages) setPage(totalPages); }, [page, totalPages]);
 
-  const stockEntryListControls = useCopilotListControls({
-    entity: "stock_entry",
-    filters: [
-      {
-        name: "search",
-        type: "string",
-        defaultValue: "",
-        label: "Search",
-        description: "Search by entry number, item, location, employee, purpose, or remarks.",
-        setValue: value => setSearch(String(value ?? "")),
-      },
-      {
-        name: "status",
-        type: "enum",
-        defaultValue: "all",
-        label: "Status",
-        options: [
-          { value: "all", label: "All statuses" },
-          { value: "DRAFT", label: "Draft" },
-          { value: "PENDING_ACK", label: "Pending Ack" },
-          { value: "COMPLETED", label: "Completed" },
-          { value: "CANCELLED", label: "Cancelled" },
-          { value: "VOIDED", label: "Voided" },
-        ],
-        setValue: value => setStatusFilter(String(value ?? "all")),
-      },
-      {
-        name: "store",
-        type: "enum",
-        defaultValue: "all",
-        label: "Assigned store",
-        options: [
-          { value: "all", label: "All stores" },
-          ...scopeStores.map(store => ({ value: String(store.id), label: store.name })),
-        ],
-        setValue: value => setStoreScope(String(value ?? "all")),
-      },
-    ],
-    page,
-    totalPages,
-    setPage,
-    visibleRows: pagedEntries.map(({ entry }, index) => ({
+  // Stabilise the filter/visibleRows arrays so useCopilotListControls does
+  // not re-register its actions on every keystroke. Each useMemo is keyed
+  // on the primitive(s) that actually change, not on the enclosing object.
+  const stockEntryCopilotFilters = useMemo(() => [
+    {
+      name: "search",
+      type: "string" as const,
+      defaultValue: "",
+      label: "Search",
+      description: "Search by entry number, item, location, employee, purpose, or remarks.",
+      setValue: (value: unknown) => setSearch(String(value ?? "")),
+    },
+    {
+      name: "status",
+      type: "enum" as const,
+      defaultValue: "all",
+      label: "Status",
+      options: [
+        { value: "all", label: "All statuses" },
+        { value: "DRAFT", label: "Draft" },
+        { value: "PENDING_ACK", label: "Pending Ack" },
+        { value: "COMPLETED", label: "Completed" },
+        { value: "CANCELLED", label: "Cancelled" },
+        { value: "VOIDED", label: "Voided" },
+      ],
+      setValue: (value: unknown) => setStatusFilter(String(value ?? "all")),
+    },
+    {
+      name: "store",
+      type: "enum" as const,
+      defaultValue: "all",
+      label: "Assigned store",
+      options: [
+        { value: "all", label: "All stores" },
+        ...scopeStores.map(store => ({ value: String(store.id), label: store.name })),
+      ],
+      setValue: (value: unknown) => setStoreScope(String(value ?? "all")),
+    },
+  ], [scopeStores]);
+
+  const stockEntryVisibleRows = useMemo(
+    () => pagedEntries.map(({ entry }, index) => ({
       row_number: index + 1,
       id: entry.id,
       detail_route: `/stock-entries/${entry.id}`,
     })),
+    [pagedEntries],
+  );
+
+  const stockEntryListControls = useCopilotListControls({
+    entity: "stock_entry",
+    filters: stockEntryCopilotFilters,
+    page,
+    totalPages,
+    setPage,
+    visibleRows: stockEntryVisibleRows,
   });
 
   const openCreateModal = useCallback(async () => {

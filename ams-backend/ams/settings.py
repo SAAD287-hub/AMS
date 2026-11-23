@@ -156,6 +156,10 @@ REST_FRAMEWORK = {
         'rest_framework.permissions.IsAuthenticated',
     ),
     'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    # NOTE: 100 is high but 11 admin pages do client-side pagination over the
+    # full dataset via useClientPagination. Dropping this to 25 silently caps
+    # those pages to 25 rows; keep 100 until each list page is migrated to
+    # server-side pagination (a Batch-3+ refactor).
     'PAGE_SIZE': 100,
     'DEFAULT_THROTTLE_CLASSES': [
         'rest_framework.throttling.AnonRateThrottle',

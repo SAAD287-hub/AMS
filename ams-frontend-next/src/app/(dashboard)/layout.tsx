@@ -2,14 +2,23 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { useAuth } from "@/contexts/AuthContext";
 import { CapabilitiesProvider } from "@/contexts/CapabilitiesContext";
 import { NotificationsProvider } from "@/contexts/NotificationsContext";
 import { AppSidebar } from "@/components/AppSidebar";
-import { CopilotSidePanel } from "@/components/CopilotSidePanel";
 import { CopilotProvider } from "@/contexts/CopilotContext";
 import { NotificationToastHost } from "@/components/NotificationToastHost";
 import { ToastProvider, ToastBridgeInstaller } from "@/components/Toast";
+
+// Lazy-load the Copilot side panel. It's ~1500 lines, depends on browser
+// APIs (localStorage, window, SpeechRecognition), and is only rendered for
+// AI-enabled users — static import would ship the entire bundle (plus
+// transitive @openuidev/*) to every dashboard user.
+const CopilotSidePanel = dynamic(
+  () => import("@/components/CopilotSidePanel").then(mod => ({ default: mod.CopilotSidePanel })),
+  { ssr: false },
+);
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const { user, isAuthenticated, isLoading } = useAuth();

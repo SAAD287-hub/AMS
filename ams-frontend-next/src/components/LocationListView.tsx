@@ -1,11 +1,17 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { ListPagination } from "@/components/ListPagination";
 import { ThemedSelect } from "@/components/ThemedSelect";
 import { Topbar } from "@/components/Topbar";
-import { LocationModal } from "@/components/LocationModal";
+// Lazy-load the LocationModal — the list page loads instantly and only
+// pulls in the ~37 KB modal bundle when the user actually opens create/edit.
+const LocationModal = dynamic(
+  () => import("@/components/LocationModal").then(mod => ({ default: mod.LocationModal })),
+  { ssr: false },
+);
 import { apiFetch, friendlyMessage, type Page } from "@/lib/api";
 import { LOCATION_TAG_CATEGORY_LABELS, LOCATION_TYPE_LABELS, locationTagCategoryLabel, locationTypeLabel, relTime, type LocationRecord, type LocationTagRecord } from "@/lib/userUiShared";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
@@ -355,7 +361,7 @@ function LocationActions({
   );
 }
 
-function LocationCard({
+const LocationCard = memo(function LocationCard({
   location,
   canChange,
   canDelete,
@@ -456,9 +462,9 @@ function LocationCard({
       </div>
     </div>
   );
-}
+});
 
-function LocationRow({
+const LocationRow = memo(function LocationRow({
   location,
   canChange,
   canDelete,
@@ -532,7 +538,7 @@ function LocationRow({
       </td>
     </tr>
   );
-}
+});
 
 export function LocationListView({ variant, parentId }: LocationListViewProps) {
   const router = useRouter();

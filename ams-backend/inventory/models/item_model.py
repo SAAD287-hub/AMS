@@ -63,9 +63,10 @@ class Item(models.Model):
     # - Expiry date: Now tracked per batch in ItemBatch model
     # - Maintenance: Now tracked per instance in ItemInstance model (vendor-specific)
 
-    is_active = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True, db_index=True)
     is_provisional = models.BooleanField(
         default=False,
+        db_index=True,
         help_text="Hidden from the catalog until the owning inspection certificate is completed.",
     )
     provisional_inspection = models.ForeignKey(

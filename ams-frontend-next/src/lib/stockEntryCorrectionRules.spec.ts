@@ -41,8 +41,8 @@ describe("stock entry correction rules", () => {
       submitLabel: "Send Correction Request",
     });
     expect(getCorrectionModeCopy("reversal")).toMatchObject({
-      actionLabel: "Request Full Return",
-      title: "Request Full Return",
+      actionLabel: "Reverse full receipt",
+      title: "Reverse full receipt",
       submitLabel: "Submit Full Return Request",
     });
   });

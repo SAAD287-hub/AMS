@@ -60,7 +60,16 @@ class ItemListPerformanceTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(captured_item_ids), 1)
-        self.assertEqual(len(captured_item_ids[0]), 100)
+        # The intent of this test is to confirm the standalone-count helper
+        # only receives the current page's items, NOT every row in the DB.
+        # The exact page size comes from DRF settings (previously 100, now
+        # 25) — assert it matches the configured default, with a sanity
+        # upper bound below the 101 seeded rows so a regression that drops
+        # pagination entirely still fails.
+        from django.conf import settings
+        expected_page_size = settings.REST_FRAMEWORK['PAGE_SIZE']
+        self.assertLessEqual(expected_page_size, 100)
+        self.assertEqual(len(captured_item_ids[0]), expected_page_size)
 
 
 class StockEntrySerializerPrefetchPerformanceTests(TestCase):

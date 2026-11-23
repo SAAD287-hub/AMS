@@ -1,5 +1,6 @@
 "use client";
 
+import "@/styles/stock-entry-detail.css";
 import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -100,6 +101,7 @@ interface StockEntryRecord {
   can_acknowledge?: boolean;
   can_cancel?: boolean;
   can_correct?: boolean;
+  can_delete?: boolean;
   can_request_reversal?: boolean;
   active_correction?: CorrectionSummary | null;
   correction_status?: CorrectionStatus | null;

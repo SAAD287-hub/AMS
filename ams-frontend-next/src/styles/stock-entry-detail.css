@@ -1,0 +1,309 @@
+/* Route-scoped styles for /stock-entries/[id].
+   Extracted from globals.css to shrink the shared critical-path CSS.
+   Import only from pages that render stock-entry detail cards. */
+
+/* =============================================================================
+   Stock entry detail -premium movement-summary card
+   Replaces the legacy 4-stat strip. Shadcn AnalyticsCard pattern bound to
+   AMS theme tokens so it sits naturally next to the rest of the dashboard.
+   ========================================================================= */
+.stock-analytics-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 18px 22px;
+  margin-bottom: 16px;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background:
+    linear-gradient(135deg,
+      color-mix(in oklch, var(--surface) 92%, white) 0%,
+      var(--surface) 100%);
+  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.02);
+  overflow: hidden;
+}
+.stock-analytics-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(360px 180px at 100% 0%,
+      color-mix(in oklch, var(--brand, var(--ink-2)) 8%, transparent) 0%,
+      transparent 70%);
+}
+
+.stock-analytics-head {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.stock-analytics-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+}
+.stock-analytics-sub {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.stock-analytics-metrics {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 24px;
+  align-items: stretch;
+}
+.stock-analytics-metric {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+}
+.stock-analytics-metric-body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.stock-analytics-metric-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.stock-analytics-metric-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stock-analytics-metric-value {
+  font-size: 24px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.015em;
+}
+.stock-analytics-metric-hint {
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.stock-analytics-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  border: 1px solid transparent;
+  white-space: nowrap;
+}
+.stock-analytics-badge.is-neutral {
+  background: color-mix(in oklch, var(--ink) 6%, transparent);
+  color: var(--ink-2);
+  border-color: color-mix(in oklch, var(--ink) 10%, transparent);
+}
+.stock-analytics-badge.is-warning {
+  background: color-mix(in oklch, var(--warn) 14%, white);
+  color: color-mix(in oklch, var(--warn) 70%, var(--ink));
+  border-color: color-mix(in oklch, var(--warn) 26%, transparent);
+}
+.stock-analytics-badge.is-ok {
+  background: color-mix(in oklch, var(--success) 14%, white);
+  color: color-mix(in oklch, var(--success) 70%, var(--ink));
+  border-color: color-mix(in oklch, var(--success) 26%, transparent);
+}
+.stock-analytics-badge.is-critical {
+  background: color-mix(in oklch, var(--danger) 14%, white);
+  color: color-mix(in oklch, var(--danger) 76%, var(--ink));
+  border-color: color-mix(in oklch, var(--danger) 28%, transparent);
+}
+
+.stock-analytics-separator {
+  display: inline-block;
+  width: 1px;
+  height: 44px;
+  align-self: center;
+  background: color-mix(in oklch, var(--ink) 8%, transparent);
+}
+@media (max-width: 720px) {
+  .stock-analytics-metrics {
+    flex-direction: column;
+    gap: 16px;
+  }
+  .stock-analytics-separator {
+    display: none;
+  }
+}
+
+/* =============================================================================
+   Stock entry detail -Entry details (wider, left) + Workflow (tall, right)
+   The default `.detail-grid` keeps 1fr / 360px. Below we let the workflow
+   card on the right stretch to match the height of the left column so it
+   reads as a single tall, premium card rather than a stubby box that ends
+   halfway down the page.
+   ========================================================================= */
+.stock-entry-detail-grid {
+  align-items: stretch;
+}
+.stock-entry-detail-grid > .detail-main {
+  /* The left side hosts Entry details + Linked records. Stretch wraps to
+     fill the row height so a tall workflow card on the right doesn't leave
+     awkward empty space. */
+}
+.stock-entry-workflow-aside {
+  position: sticky;
+  top: 76px;
+  align-self: stretch;
+}
+.stock-entry-workflow-aside > .card {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+}
+.stock-entry-workflow-aside > .card > .timeline {
+  flex: 1 1 auto;
+  padding: 8px 4px 12px;
+}
+
+@media (max-width: 960px) {
+  .stock-entry-workflow-aside {
+    position: static;
+    align-self: auto;
+  }
+}
+
+/* =============================================================================
+   Stock entry -acknowledgement alert refinement
+   Premium warning alert variant. Subtle gradient + thicker accent stripe,
+   slightly tighter spacing than the default ams-alert.
+   ========================================================================= */
+.ams-alert.is-warning.stock-ack-alert {
+  position: relative;
+  /* Slim ack banner -reads as a thin notice, not a hero card. */
+  padding: 9px 12px 10px 13px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in oklch, var(--warn) 22%, transparent);
+  background: color-mix(in oklch, var(--warn-weak, var(--surface)) 60%, white);
+  overflow: hidden;
+  gap: 8px 10px;
+  margin-bottom: 12px;
+}
+.ams-alert.is-warning.stock-ack-alert::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: color-mix(in oklch, var(--warn) 65%, transparent);
+}
+.ams-alert.is-warning.stock-ack-alert .ams-alert-icon {
+  margin-top: 1px;
+}
+.ams-alert.is-warning.stock-ack-alert .ams-alert-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+}
+.ams-alert.is-warning.stock-ack-alert .ams-alert-description {
+  font-size: 12px;
+  line-height: 1.4;
+  color: color-mix(in oklch, var(--ink) 86%, var(--warn));
+}
+.ams-alert.is-warning.stock-ack-alert .ams-alert-description strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.ams-alert.is-warning.stock-ack-alert .ams-alert-actions {
+  margin-top: 6px;
+}
+.ams-alert.is-warning.stock-ack-alert .ams-alert-actions .btn {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+
+/* =============================================================================
+   Stock entry -minimal action bar (replaces "Entry correction actions" Panel)
+   Single thin row: small "Entry actions" label on the left + button cluster
+   on the right. No heavy panel header eating vertical space for one button.
+   ========================================================================= */
+.stock-action-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.stock-action-bar-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--hairline);
+  border-radius: 8px;
+  background: color-mix(in oklch, var(--surface) 96%, white);
+  min-height: 36px;
+}
+.stock-action-bar-label {
+  font-size: 10.5px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.stock-action-bar-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stock-action-bar-buttons .btn {
+  height: 24px;
+  padding: 0 10px;
+  font-size: 11.5px;
+  border-radius: 6px;
+}
+
+.ams-alert.is-warning.stock-correction-alert {
+  border-radius: 12px;
+}
+
+.stock-action-generated {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.stock-action-generated-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.stock-action-generated-list .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: color-mix(in oklch, var(--surface) 92%, white);
+  border: 1px solid var(--hairline);
+  color: var(--ink);
+}
+.stock-action-generated-list .chip .chip-sub {
+  font-size: 11px;
+  color: var(--muted);
+}

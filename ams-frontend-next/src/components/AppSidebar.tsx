@@ -87,6 +87,23 @@ export function AppSidebar() {
   const { can } = useCapabilities();
   const { getModuleCount, markModuleAlertsViewed } = useNotifications();
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  // Close the mobile drawer whenever the route changes (user tapped a nav
+  // link). Desktop state stays untouched.
+  useEffect(() => {
+    setMobileOpen(false);
+  }, [pathname]);
+
+  // ESC closes the mobile drawer.
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const handle = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMobileOpen(false);
+    };
+    window.addEventListener("keydown", handle);
+    return () => window.removeEventListener("keydown", handle);
+  }, [mobileOpen]);
 
   const isActive = (href: string) => pathname === href || pathname.startsWith(href + "/");
   const activeModule = useMemo(() => {
@@ -111,7 +128,43 @@ export function AppSidebar() {
   const isImplemented = (item: NavItem) => IMPLEMENTED_ROUTES.has(item.href);
 
   return (
-    <aside className={"sidebar" + (collapsed ? " collapsed" : "")}>
+    <>
+      {/* Mobile-only hamburger. Hidden with CSS on desktop. Rendered as a
+          sibling of the sidebar so it stays visible when the sidebar is
+          slid off-screen on small viewports. */}
+      <button
+        type="button"
+        className={"sb-mobile-hamburger" + (mobileOpen ? " is-open" : "")}
+        onClick={() => setMobileOpen(prev => !prev)}
+        aria-label={mobileOpen ? "Close navigation menu" : "Open navigation menu"}
+        aria-expanded={mobileOpen}
+        aria-controls="app-sidebar"
+      >
+        <svg width={20} height={20} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" aria-hidden="true">
+          {mobileOpen
+            ? <path d="M6 6l12 12M6 18L18 6" />
+            : <>
+                <path d="M4 7h16" />
+                <path d="M4 12h16" />
+                <path d="M4 17h16" />
+              </>}
+        </svg>
+      </button>
+      {mobileOpen ? (
+        <div
+          className="sb-mobile-backdrop"
+          onClick={() => setMobileOpen(false)}
+          aria-hidden="true"
+        />
+      ) : null}
+      <aside
+        id="app-sidebar"
+        className={
+          "sidebar" +
+          (collapsed ? " collapsed" : "") +
+          (mobileOpen ? " is-mobile-open" : "")
+        }
+      >
       {/* Brand */}
       <div className="sb-brand">
         <div className="sb-brand-mark">
@@ -195,6 +248,7 @@ export function AppSidebar() {
           <div className="sb-ver"><span className="mono" style={{ fontSize: 10 }}>v4.1.0</span></div>
         </div>
       )}
-    </aside>
+      </aside>
+    </>
   );
 }

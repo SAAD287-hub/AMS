@@ -1,4 +1,4 @@
-from django.db.models import Prefetch
+from django.db.models import Count, Prefetch
 from rest_framework import viewsets, permissions, filters, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -39,6 +39,14 @@ class ItemViewSet(viewsets.ModelViewSet):
                 ),
                 to_attr='prefetched_fixed_asset_entries',
             )
+        )
+        # Annotate the per-row counts the serializer used to resolve with two
+        # extra COUNT(*) queries per row via SerializerMethodField. Done once
+        # as part of the main SELECT, this collapses 2 * page_size queries
+        # into 0 extra queries on every /api/inventory/items/ list call.
+        .annotate(
+            instance_count_annotated=Count('instances', distinct=True),
+            batch_count_annotated=Count('batches', distinct=True),
         )
         .order_by('name', 'id')
     )

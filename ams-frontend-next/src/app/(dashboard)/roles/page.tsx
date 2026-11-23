@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Topbar } from "@/components/Topbar";
 import { ListPagination } from "@/components/ListPagination";
 import { apiFetch, type Page } from "@/lib/api";
+import { cachedApiFetch, invalidateApiCache } from "@/lib/apiCache";
 import { useClientPagination } from "@/lib/listPagination";
 import {
   canSelectDependencyLevel,
@@ -729,11 +730,19 @@ export default function RolesPage() {
   const [editingRole, setEditingRole] = useState<Role | null>(null);
   const [busyRoleId, setBusyRoleId] = useState<number | null>(null);
 
-  const loadRoles = useCallback(async ({ showLoading = true }: { showLoading?: boolean } = {}) => {
+  const loadRoles = useCallback(async ({ showLoading = true, bypassCache = false }: { showLoading?: boolean; bypassCache?: boolean } = {}) => {
     if (showLoading) setIsLoading(true);
     setFetchError(null);
     try {
-      const data = await apiFetch<Page<Role> | Role[]>("/api/users/groups/");
+      // Second-visit navigations hit the in-session cache and skip the
+      // network round trip entirely. `bypassCache` is wired to post-mutation
+      // reloads so edits/deletes still see fresh data.
+      if (bypassCache) {
+        invalidateApiCache("/api/users/groups/");
+      }
+      const data = await cachedApiFetch<Page<Role> | Role[]>("/api/users/groups/", {
+        ttlMs: 60_000,
+      });
       setRoles(Array.isArray(data) ? data : data.results);
       return true;
     } catch (err) {
@@ -754,7 +763,7 @@ export default function RolesPage() {
   }, [capsLoading, canViewRoles, router, loadRoles]);
 
   const handleSave = useCallback(async () => {
-    const refreshed = await loadRoles({ showLoading: false });
+    const refreshed = await loadRoles({ showLoading: false, bypassCache: true });
     if (!refreshed) {
       setActionError("Role saved, but the list could not be refreshed. Reload to resync the list.");
     }
@@ -770,7 +779,7 @@ export default function RolesPage() {
     try {
       await apiFetch(`/api/users/groups/${role.id}/`, { method: "DELETE" });
       setRoles(prev => prev.filter(item => item.id !== role.id));
-      const refreshed = await loadRoles({ showLoading: false });
+      const refreshed = await loadRoles({ showLoading: false, bypassCache: true });
       if (!refreshed) {
         setActionError("Role deleted, but the list could not be refreshed. The row has been removed locally; reload to resync.");
       }

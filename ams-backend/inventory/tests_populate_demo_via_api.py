@@ -3,8 +3,10 @@ import tempfile
 from io import StringIO
 
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.core.management import call_command
 from django.test import TestCase, override_settings
+from rest_framework.throttling import SimpleRateThrottle
 
 from inventory.demo_population import DEFAULT_DEMO_PASSWORD, PopulateConfig, populate_demo_data
 from inventory.models import (
@@ -24,8 +26,54 @@ from notifications.models import NotificationEvent, UserNotification
 class DemoPopulationApiTests(TestCase):
     def setUp(self):
         self.media_root = tempfile.mkdtemp(prefix="ams-demo-populate-")
-        self.override = override_settings(MEDIA_ROOT=self.media_root)
+        # The demo populator bursts well past the 3/hour register throttle
+        # when creating its seed users; raise the throttle ceilings so
+        # legitimate seed bursts don't 429 during this test.
+        self.override = override_settings(
+            MEDIA_ROOT=self.media_root,
+            REST_FRAMEWORK={
+                'DEFAULT_PERMISSION_CLASSES': (
+                    'rest_framework.permissions.IsAuthenticated',
+                ),
+                'DEFAULT_PAGINATION_CLASS': (
+                    'rest_framework.pagination.PageNumberPagination'
+                ),
+                'PAGE_SIZE': 100,
+                'DEFAULT_THROTTLE_CLASSES': [
+                    'rest_framework.throttling.AnonRateThrottle',
+                    'rest_framework.throttling.UserRateThrottle',
+                    'rest_framework.throttling.ScopedRateThrottle',
+                ],
+                'DEFAULT_THROTTLE_RATES': {
+                    'anon': '100000/minute',
+                    'user': '100000/minute',
+                    'login': '100000/minute',
+                    'register': '100000/hour',
+                    'password_change': '100000/minute',
+                    'avatar_upload': '100000/hour',
+                    'item_search': '100000/minute',
+                },
+            },
+        )
         self.override.enable()
+        # DRF binds SimpleRateThrottle.THROTTLE_RATES as a class attribute at
+        # import time, so override_settings on REST_FRAMEWORK does not reach
+        # existing throttle classes. Patch the class attribute directly for
+        # the duration of this test so the demo populator's seed-user burst
+        # doesn't hit the production 3/hour register limit.
+        self._original_throttle_rates = SimpleRateThrottle.THROTTLE_RATES
+        SimpleRateThrottle.THROTTLE_RATES = {
+            'anon': '100000/minute',
+            'user': '100000/minute',
+            'login': '100000/minute',
+            'register': '100000/hour',
+            'password_change': '100000/minute',
+            'avatar_upload': '100000/hour',
+            'item_search': '100000/minute',
+        }
+        # Throttle counters live in the Django cache, which is shared across
+        # tests in-process; clear so stale counts don't 429 this run.
+        cache.clear()
         self.admin = User.objects.create_superuser(
             username="seed.admin",
             email="seed.admin@example.com",
@@ -33,6 +81,8 @@ class DemoPopulationApiTests(TestCase):
         )
 
     def tearDown(self):
+        SimpleRateThrottle.THROTTLE_RATES = self._original_throttle_rates
+        cache.clear()
         self.override.disable()
         shutil.rmtree(self.media_root, ignore_errors=True)
 

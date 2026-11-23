@@ -163,11 +163,17 @@ class ItemSerializer(serializers.ModelSerializer):
     def get_instance_count(self, obj):
         # ItemInstance rows attached to this item. The item form uses this
         # to lock tracking_type once individual-tracked units exist.
+        annotated = getattr(obj, 'instance_count_annotated', None)
+        if annotated is not None:
+            return annotated
         return ItemInstance.objects.filter(item=obj).count()
 
     def get_batch_count(self, obj):
         # ItemBatch rows attached to this item. Locks tracking_type when
         # quantity-tracked batches already exist.
+        annotated = getattr(obj, 'batch_count_annotated', None)
+        if annotated is not None:
+            return annotated
         return ItemBatch.objects.filter(item=obj).count()
 
     def get_total_quantity(self, obj):

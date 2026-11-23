@@ -683,15 +683,17 @@ class DemoDataPopulator:
             category = subcategories[counters[kind] % len(subcategories)]
             counters[kind] += 1
             name = f"{template} {self.short_tag}-{counters[kind]:02d}"
+            category_tracking = category.get_tracking_type()
             item_data = self._post(
                 "/api/inventory/items/",
                 {
                     "name": name,
                     "category": category.id,
-                    "acct_unit": "Nos" if category.get_tracking_type() == TrackingType.INDIVIDUAL else "Units",
+                    "tracking_type": category_tracking,
+                    "acct_unit": "Nos" if category_tracking == TrackingType.INDIVIDUAL else "Units",
                     "description": f"{template} stocked for the {self.title_tag} showcase.",
                     "specifications": f"Seeded {kind.replace('_', ' ')} item for dashboards.",
-                    "low_stock_threshold": 2 if category.get_tracking_type() == TrackingType.INDIVIDUAL else 8,
+                    "low_stock_threshold": 2 if category_tracking == TrackingType.INDIVIDUAL else 8,
                     "is_active": True,
                 },
             )

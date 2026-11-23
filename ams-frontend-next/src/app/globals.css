@@ -1,193 +1,14 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap');
+/* Fonts are now provided by next/font in src/app/layout.tsx (Inter,
+   Instrument_Serif, JetBrains_Mono). The CSS custom properties below
+   reference the Next-injected --font-* variables as the primary source
+   with the external Google Fonts family name kept as a fallback for
+   environments that still link stylesheets directly. */
 
 /* ============================================================
    NEDUET AMS · Design Tokens
    Modern enterprise SaaS-admin (SAP Fiori / Oracle Redwood register)
    ============================================================ */
 
-/* ---------- Stores page (grid + summary + cards) ---------- */
-.stores-summary {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: 10px;
-}
-.stores-summary-item {
-  padding: 14px 16px;
-  background: var(--card);
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.stores-summary-accent {
-  border-left: 3px solid var(--primary);
-}
-.stores-summary-warn {
-  border-left: 3px solid var(--warn);
-}
-.stores-summary-label {
-  font-size: 10.5px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: var(--muted);
-}
-.stores-summary-value {
-  font-family: var(--font-mono);
-  font-size: 22px;
-  font-weight: 700;
-  color: var(--ink);
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
-.stores-list {
-  border: 1px solid var(--hairline);
-  border-radius: 12px;
-  background: var(--card);
-  overflow: hidden;
-  margin-top: 4px;
-}
-.stores-list-head,
-.stores-list-row {
-  display: grid;
-  grid-template-columns:
-    minmax(260px, 2.4fr)
-    minmax(76px, 0.8fr)
-    minmax(96px, 0.9fr)
-    minmax(90px, 0.9fr)
-    minmax(76px, 0.8fr)
-    minmax(120px, 1fr)
-    28px;
-  align-items: center;
-  gap: 14px;
-  padding: 12px 18px;
-}
-.stores-list-head {
-  background: var(--surface-2);
-  border-bottom: 1px solid var(--hairline);
-  color: var(--muted);
-  font-size: 10.5px;
-  font-weight: 650;
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
-}
-.stores-list-head .stores-list-col-stat,
-.stores-list-head .stores-list-col-status {
-  text-align: right;
-}
-.stores-list-head .stores-list-col-status {
-  text-align: center;
-}
-
-.stores-list-row {
-  color: var(--ink);
-  text-decoration: none;
-  border-bottom: 1px solid var(--hairline);
-  transition: background var(--t-fast);
-}
-.stores-list-row:last-of-type {
-  border-bottom: 0;
-}
-.stores-list-row:hover {
-  background: color-mix(in oklch, var(--primary) 5%, var(--card));
-}
-
-.stores-list-col-name {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-.stores-list-avatar {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  background: color-mix(in oklch, var(--primary) 12%, var(--card));
-  color: var(--primary);
-  border: 1px solid color-mix(in oklch, var(--primary) 26%, transparent);
-  flex-shrink: 0;
-}
-.stores-list-name-wrap {
-  min-width: 0;
-  display: grid;
-  gap: 2px;
-}
-.stores-list-name {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--ink);
-  letter-spacing: -0.005em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.stores-list-meta {
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.stores-list-col-stat {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.stores-list-stat-value {
-  font-family: var(--font-mono);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink);
-}
-.stores-list-stat-total {
-  color: var(--primary);
-}
-
-.stores-list-col-status {
-  display: flex;
-  justify-content: center;
-}
-.stores-list-col-arrow {
-  color: var(--muted);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  opacity: 0.6;
-  transition: transform var(--t-fast), color var(--t-fast), opacity var(--t-fast);
-}
-.stores-list-row:hover .stores-list-col-arrow {
-  color: var(--primary);
-  opacity: 1;
-  transform: translateX(2px);
-}
-
-.stores-list-foot {
-  padding: 10px 18px;
-  background: var(--surface-2);
-  border-top: 1px solid var(--hairline);
-  font-size: 11px;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-}
-
-@media (max-width: 960px) {
-  .stores-list-head,
-  .stores-list-row {
-    grid-template-columns: 1fr auto;
-    gap: 10px;
-  }
-  .stores-list-head .stores-list-col-stat,
-  .stores-list-head .stores-list-col-status,
-  .stores-list-row .stores-list-col-stat,
-  .stores-list-row .stores-list-col-status {
-    display: none;
-  }
-}
 
 /* ---------- Toast notifications ---------- */
 .toast-stack {
@@ -295,9 +116,9 @@
   --tier-3: oklch(0.6 0.1 65);    /* Personal -warm amber */
 
   /* Type */
-  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
-  --font-display: 'Inter', 'Instrument Serif', Georgia, serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --font-sans: var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
+  --font-display: var(--font-inter), var(--font-instrument-serif), 'Inter', 'Instrument Serif', Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
 
   /* Shape */
   --radius-sm: 6px;
@@ -8582,6 +8403,17 @@ button:active,
   border-left-color: var(--primary);
   background: color-mix(in oklch, var(--primary) 8%, white);
 }
+[data-theme="dark"] .detail-notice-info {
+  background: color-mix(in oklch, var(--primary) 14%, var(--card));
+  border-color: color-mix(in oklch, var(--primary) 28%, var(--hairline));
+  border-left-color: var(--primary);
+}
+[data-theme="dark"] .detail-notice-info .detail-notice-title {
+  color: var(--ink);
+}
+[data-theme="dark"] .detail-notice-info .detail-notice-text {
+  color: var(--ink-2);
+}
 .detail-notice-warn {
   border-left-color: var(--warn);
   background: var(--warn-weak);
@@ -12977,308 +12809,105 @@ body {
   gap: 8px;
 }
 
-/* =============================================================================
-   Stock entry detail -premium movement-summary card
-   Replaces the legacy 4-stat strip. Shadcn AnalyticsCard pattern bound to
-   AMS theme tokens so it sits naturally next to the rest of the dashboard.
-   ========================================================================= */
-.stock-analytics-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  padding: 18px 22px;
-  margin-bottom: 16px;
-  border: 1px solid var(--hairline);
-  border-radius: 16px;
-  background:
-    linear-gradient(135deg,
-      color-mix(in oklch, var(--surface) 92%, white) 0%,
-      var(--surface) 100%);
-  box-shadow: 0 1px 0 rgba(15, 23, 42, 0.02);
-  overflow: hidden;
-}
-.stock-analytics-card::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background:
-    radial-gradient(360px 180px at 100% 0%,
-      color-mix(in oklch, var(--brand, var(--ink-2)) 8%, transparent) 0%,
-      transparent 70%);
-}
 
-.stock-analytics-head {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.stock-analytics-title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-.stock-analytics-sub {
-  margin: 0;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.stock-analytics-metrics {
-  position: relative;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 24px;
-  align-items: stretch;
-}
-.stock-analytics-metric {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 24px;
-  min-width: 0;
-}
-.stock-analytics-metric-body {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.stock-analytics-metric-label {
-  font-size: 11px;
-  font-weight: 500;
-  color: var(--muted);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-.stock-analytics-metric-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.stock-analytics-metric-value {
-  font-size: 24px;
-  font-weight: 600;
-  line-height: 1.1;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.015em;
-}
-.stock-analytics-metric-hint {
-  font-size: 11.5px;
-  color: var(--muted);
-}
-
-.stock-analytics-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 8px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  border: 1px solid transparent;
-  white-space: nowrap;
-}
-.stock-analytics-badge.is-neutral {
-  background: color-mix(in oklch, var(--ink) 6%, transparent);
-  color: var(--ink-2);
-  border-color: color-mix(in oklch, var(--ink) 10%, transparent);
-}
-.stock-analytics-badge.is-warning {
-  background: color-mix(in oklch, var(--warn) 14%, white);
-  color: color-mix(in oklch, var(--warn) 70%, var(--ink));
-  border-color: color-mix(in oklch, var(--warn) 26%, transparent);
-}
-.stock-analytics-badge.is-ok {
-  background: color-mix(in oklch, var(--success) 14%, white);
-  color: color-mix(in oklch, var(--success) 70%, var(--ink));
-  border-color: color-mix(in oklch, var(--success) 26%, transparent);
-}
-.stock-analytics-badge.is-critical {
-  background: color-mix(in oklch, var(--danger) 14%, white);
-  color: color-mix(in oklch, var(--danger) 76%, var(--ink));
-  border-color: color-mix(in oklch, var(--danger) 28%, transparent);
-}
-
-.stock-analytics-separator {
-  display: inline-block;
-  width: 1px;
+/* ============================================================
+   Mobile sidebar — hidden by default, slides in when hamburger is tapped.
+   Desktop keeps the existing sticky 220-248px column.
+   ============================================================ */
+.sb-mobile-hamburger {
+  display: none; /* enabled below for mobile viewports */
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 60;
+  width: 44px;
   height: 44px;
-  align-self: center;
-  background: color-mix(in oklch, var(--ink) 8%, transparent);
-}
-@media (max-width: 720px) {
-  .stock-analytics-metrics {
-    flex-direction: column;
-    gap: 16px;
-  }
-  .stock-analytics-separator {
-    display: none;
-  }
-}
-
-/* =============================================================================
-   Stock entry detail -Entry details (wider, left) + Workflow (tall, right)
-   The default `.detail-grid` keeps 1fr / 360px. Below we let the workflow
-   card on the right stretch to match the height of the left column so it
-   reads as a single tall, premium card rather than a stubby box that ends
-   halfway down the page.
-   ========================================================================= */
-.stock-entry-detail-grid {
-  align-items: stretch;
-}
-.stock-entry-detail-grid > .detail-main {
-  /* The left side hosts Entry details + Linked records. Stretch wraps to
-     fill the row height so a tall workflow card on the right doesn't leave
-     awkward empty space. */
-}
-.stock-entry-workflow-aside {
-  position: sticky;
-  top: 76px;
-  align-self: stretch;
-}
-.stock-entry-workflow-aside > .card {
-  flex: 1 1 auto;
-  display: flex;
-  flex-direction: column;
-}
-.stock-entry-workflow-aside > .card > .timeline {
-  flex: 1 1 auto;
-  padding: 8px 4px 12px;
-}
-
-@media (max-width: 960px) {
-  .stock-entry-workflow-aside {
-    position: static;
-    align-self: auto;
-  }
-}
-
-/* =============================================================================
-   Stock entry -acknowledgement alert refinement
-   Premium warning alert variant. Subtle gradient + thicker accent stripe,
-   slightly tighter spacing than the default ams-alert.
-   ========================================================================= */
-.ams-alert.is-warning.stock-ack-alert {
-  position: relative;
-  /* Slim ack banner -reads as a thin notice, not a hero card. */
-  padding: 9px 12px 10px 13px;
   border-radius: 10px;
-  border: 1px solid color-mix(in oklch, var(--warn) 22%, transparent);
-  background: color-mix(in oklch, var(--warn-weak, var(--surface)) 60%, white);
-  overflow: hidden;
-  gap: 8px 10px;
-  margin-bottom: 12px;
-}
-.ams-alert.is-warning.stock-ack-alert::before {
-  content: "";
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 2px;
-  background: color-mix(in oklch, var(--warn) 65%, transparent);
-}
-.ams-alert.is-warning.stock-ack-alert .ams-alert-icon {
-  margin-top: 1px;
-}
-.ams-alert.is-warning.stock-ack-alert .ams-alert-title {
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-}
-.ams-alert.is-warning.stock-ack-alert .ams-alert-description {
-  font-size: 12px;
-  line-height: 1.4;
-  color: color-mix(in oklch, var(--ink) 86%, var(--warn));
-}
-.ams-alert.is-warning.stock-ack-alert .ams-alert-description strong {
-  color: var(--ink);
-  font-weight: 600;
-}
-.ams-alert.is-warning.stock-ack-alert .ams-alert-actions {
-  margin-top: 6px;
-}
-.ams-alert.is-warning.stock-ack-alert .ams-alert-actions .btn {
-  height: 24px;
-  padding: 0 10px;
-  font-size: 11.5px;
-  border-radius: 6px;
-}
-
-/* =============================================================================
-   Stock entry -minimal action bar (replaces "Entry correction actions" Panel)
-   Single thin row: small "Entry actions" label on the left + button cluster
-   on the right. No heavy panel header eating vertical space for one button.
-   ========================================================================= */
-.stock-action-bar {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-.stock-action-bar-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 6px 12px;
-  border: 1px solid var(--hairline);
-  border-radius: 8px;
-  background: color-mix(in oklch, var(--surface) 96%, white);
-  min-height: 36px;
-}
-.stock-action-bar-label {
-  font-size: 10.5px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-.stock-action-bar-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.stock-action-bar-buttons .btn {
-  height: 24px;
-  padding: 0 10px;
-  font-size: 11.5px;
-  border-radius: 6px;
-}
-
-.ams-alert.is-warning.stock-correction-alert {
-  border-radius: 12px;
-}
-
-.stock-action-generated {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.stock-action-generated-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.stock-action-generated-list .chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  background: color-mix(in oklch, var(--surface) 92%, white);
+  background: var(--card);
   border: 1px solid var(--hairline);
   color: var(--ink);
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
 }
-.stock-action-generated-list .chip .chip-sub {
-  font-size: 11px;
-  color: var(--muted);
+.sb-mobile-hamburger:active {
+  transform: scale(0.96);
 }
+.sb-mobile-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(2px);
+}
+
+@media (max-width: 1024px) {
+  .sb-mobile-hamburger {
+    display: inline-flex;
+  }
+  .sidebar {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 58;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    width: 260px;
+  }
+  .sidebar.is-mobile-open {
+    transform: translateX(0);
+    box-shadow: 4px 0 24px rgba(0, 0, 0, 0.25);
+  }
+  /* Make room so the fixed hamburger does not sit on top of the
+     page title / breadcrumb on small screens. */
+  .main-col {
+    padding-top: 48px;
+  }
+}
+
+/* ============================================================
+   Mobile-friendly overrides (<= 640px)
+   Added as part of the responsive pass. Keep the specifics here
+   so the rest of the stylesheet stays desktop-first.
+   ============================================================ */
+@media (max-width: 640px) {
+  .topbar-inner {
+    padding: 0 14px;
+    gap: 10px;
+  }
+  .tb-breadcrumb {
+    font-size: 12px;
+    gap: 4px;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .tb-crumb,
+  .tb-crumb.current {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Protect long tables from pushing horizontal scroll onto the page
+     body if a page forgets to wrap them in .h-scroll. */
+  .data-table {
+    display: block;
+    overflow-x: auto;
+    width: 100%;
+    font-size: 12px;
+  }
+}
+
+/* iPhone SE and smaller phones — give nav affordances min 44px tap size. */
+@media (max-width: 420px) {
+  .topbar {
+    height: 52px;
+  }
+  .topbar .btn,
+  .topbar button[type="button"],
+  .topbar [role="button"] {
+    min-height: 40px;
+  }
+}
+

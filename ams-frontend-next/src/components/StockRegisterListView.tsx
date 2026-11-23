@@ -2,10 +2,17 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import dynamic from "next/dynamic";
 import { ListPagination } from "@/components/ListPagination";
 import { ThemedSelect } from "@/components/ThemedSelect";
 import { Topbar } from "@/components/Topbar";
-import { StockRegisterModal } from "@/components/StockRegisterModal";
+
+// Lazy-load the StockRegisterModal so it doesn't ship until the user
+// actually opens create/edit on the registers list page.
+const StockRegisterModal = dynamic(
+  () => import("@/components/StockRegisterModal").then(mod => ({ default: mod.StockRegisterModal })),
+  { ssr: false },
+);
 import { useAuth } from "@/contexts/AuthContext";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { useCopilotAction } from "@/hooks/useCopilotAction";

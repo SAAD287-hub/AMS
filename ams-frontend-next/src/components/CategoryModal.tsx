@@ -106,10 +106,14 @@ function inheritedFormPatch(parent: CategoryRecord): Partial<CategoryFormState> 
   };
 }
 
-function toPayload(form: CategoryFormState, options?: { fallbackName?: string | null }) {
+function toPayload(form: CategoryFormState, options?: { fallbackName?: string | null; namePrefix?: string | null }) {
   const trimmed = form.name.trim();
+  const prefix = options?.namePrefix?.trim();
+  const resolvedName = prefix
+    ? (trimmed ? `${prefix} - ${trimmed}` : prefix)
+    : (trimmed || (options?.fallbackName ?? ""));
   return {
-    name: trimmed || (options?.fallbackName ?? ""),
+    name: resolvedName,
     code: form.code.trim().toUpperCase(),
     parent_category: form.parent_category ? Number(form.parent_category) : null,
     category_type: form.category_type.trim() || null,
@@ -157,9 +161,9 @@ export function CategoryModal({ open, mode, category, createContext = "root", lo
     if (!isEditMode && createContext === "child" && lockedParent) {
       nextForm.parent_category = String(lockedParent.id);
       Object.assign(nextForm, inheritedFormPatch(lockedParent));
-      // Name stays blank so the placeholder shows the parent's name as the
-      // default; submit falls back to lockedParent.name when the user leaves
-      // the field empty. Users can still type a custom name.
+      // In subcategory mode the parent name is rendered as a read-only prefix
+      // in the UI and prepended at submit time. form.name holds only the
+      // optional "further detail" suffix the user appends.
     }
     setForm(nextForm);
     setTouched(new Set());
@@ -181,7 +185,9 @@ export function CategoryModal({ open, mode, category, createContext = "root", lo
   // Subcategory create: name falls back to parent's name if blank, so it is
   // never "required" from the user's perspective.
   const nameFallsBackToParent = !isEditMode && createContext === "child" && Boolean(lockedParent);
-  const effectiveName = form.name.trim() || (nameFallsBackToParent ? (lockedParent?.name ?? "") : "");
+  const effectiveName = nameFallsBackToParent
+    ? `${lockedParent?.name ?? ""}${form.name.trim() ? ` - ${form.name.trim()}` : ""}`
+    : form.name.trim();
   const errors = {
     name: touched.has("name") && !effectiveName ? (createContext === "child" && !isEditMode ? "Subcategory name is required." : "Category name is required.") : undefined,
     category_type: touched.has("category_type") && !parentSelected && !form.category_type.trim() ? "Category type is required for top-level categories." : undefined,
@@ -231,7 +237,7 @@ export function CategoryModal({ open, mode, category, createContext = "root", lo
 
     try {
       const body = JSON.stringify(
-        toPayload(form, { fallbackName: nameFallsBackToParent ? (lockedParent?.name ?? null) : null }),
+        toPayload(form, { namePrefix: nameFallsBackToParent ? (lockedParent?.name ?? null) : null }),
       );
       let savedCategory: CategoryRecord;
       if (isEditMode && category) {
@@ -384,15 +390,46 @@ export function CategoryModal({ open, mode, category, createContext = "root", lo
                     label={createContext === "child" && !isEditMode ? "Subcategory name" : "Category name"}
                     required={!nameFallsBackToParent}
                     error={errors.name}
-                    hint={nameFallsBackToParent ? `Leave blank to reuse "${lockedParent?.name}", or type a custom name.` : undefined}
+                    hint={nameFallsBackToParent
+                      ? `Parent name is fixed. Add further detail to make this subcategory unique (optional).`
+                      : undefined}
                     copilotField="name"
                   >
-                    <input
-                      value={form.name}
-                      onChange={e => set({ name: e.target.value })}
-                      onBlur={() => setTouched(prev => new Set(prev).add("name"))}
-                      placeholder={nameFallsBackToParent ? (lockedParent?.name ?? "Enter category name") : "Enter category name"}
-                    />
+                    {nameFallsBackToParent ? (
+                      <div style={{ display: "flex", alignItems: "stretch" }}>
+                        <div
+                          aria-label="Parent category name (read-only)"
+                          style={{
+                            padding: "0 12px",
+                            background: "var(--surf)",
+                            border: "1px solid var(--border)",
+                            borderRight: "none",
+                            borderRadius: "var(--radius) 0 0 var(--radius)",
+                            color: "var(--text-2)",
+                            fontSize: 13,
+                            whiteSpace: "nowrap",
+                            display: "flex",
+                            alignItems: "center",
+                          }}
+                        >
+                          {lockedParent?.name}{form.name.trim() ? " -" : ""}
+                        </div>
+                        <input
+                          style={{ flex: 1, borderRadius: "0 var(--radius) var(--radius) 0" }}
+                          value={form.name}
+                          onChange={e => set({ name: e.target.value })}
+                          onBlur={() => setTouched(prev => new Set(prev).add("name"))}
+                          placeholder="Add further detail (optional)"
+                        />
+                      </div>
+                    ) : (
+                      <input
+                        value={form.name}
+                        onChange={e => set({ name: e.target.value })}
+                        onBlur={() => setTouched(prev => new Set(prev).add("name"))}
+                        placeholder="Enter category name"
+                      />
+                    )}
                   </Field>
                   <Field label="Category code" hint="Leave blank to generate automatically." copilotField="code">
                     <input value={form.code} onChange={e => set({ code: e.target.value.toUpperCase() })} placeholder="Enter category code" />

@@ -26,7 +26,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useCapabilities, type CapabilityLevel } from "@/contexts/CapabilitiesContext";
 import { useNotifications } from "@/contexts/NotificationsContext";
 import { apiFetch, type Page } from "@/lib/api";
-import { formatStockEntryKind } from "@/lib/stockEntryLabels";
+import { formatStockEntryKind, type StockEntryKindInput } from "@/lib/stockEntryLabels";
 import styles from "./dashboard.module.css";
 
 type ApiList<T> = Page<T> | T[];
@@ -156,6 +156,13 @@ const EMPTY_DATA: DashboardData = {
   depreciationAssets: [],
 };
 
+// Simple module-scope cache so navigating away and back to /dashboard
+// does not re-issue the five heavy list requests. A navigation from
+// /items → /dashboard within the cache window should feel instant and
+// save ~1-2s of wall-clock plus the CPU of re-rendering 5 charts.
+const DASHBOARD_CACHE_TTL_MS = 60_000;
+let dashboardCache: { data: DashboardData; at: number; accessKey: string } | null = null;
+
 function normalizeList<T>(data: ApiList<T>) {
   return Array.isArray(data) ? data : data.results;
 }
@@ -200,7 +207,7 @@ function includesStatus(value: string | null | undefined, terms: string[]) {
 
 function firstItemName(entry: StockEntryRecord) {
   const first = entry.items?.[0]?.item_name;
-  if (!first) return entry.entry_type ? formatStockEntryKind(entry) : "Stock movement";
+  if (!first) return entry.entry_type ? formatStockEntryKind(entry as StockEntryKindInput) : "Stock movement";
   const extra = (entry.items?.length ?? 0) > 1 ? ` +${(entry.items?.length ?? 1) - 1}` : "";
   return `${first}${extra}`;
 }
@@ -409,6 +416,20 @@ export default function DashboardPage() {
   useEffect(() => {
     if (capabilitiesLoading) return;
 
+    // Cache key encodes which permissions the user has, so a role change
+    // mid-session doesn't surface the previous role's cached data.
+    const accessKey = `${access.stock ? 1 : 0}-${access.stockEntries ? 1 : 0}-${access.inspections ? 1 : 0}-${access.maintenance ? 1 : 0}-${access.depreciation ? 1 : 0}`;
+
+    if (
+      dashboardCache
+      && dashboardCache.accessKey === accessKey
+      && Date.now() - dashboardCache.at < DASHBOARD_CACHE_TTL_MS
+    ) {
+      setData(dashboardCache.data);
+      setIsLoading(false);
+      return;
+    }
+
     let cancelled = false;
     async function load() {
       setIsLoading(true);
@@ -420,7 +441,9 @@ export default function DashboardPage() {
         access.depreciation ? safeList<DepreciationAssetRecord>("/api/inventory/depreciation/assets/?page_size=200") : Promise.resolve([]),
       ]);
       if (!cancelled) {
-        setData({ stock, stockEntries, inspections, maintenance, depreciationAssets });
+        const nextData = { stock, stockEntries, inspections, maintenance, depreciationAssets };
+        dashboardCache = { data: nextData, at: Date.now(), accessKey };
+        setData(nextData);
         setIsLoading(false);
       }
     }
@@ -574,7 +597,7 @@ export default function DashboardPage() {
 
   const activityRows: ActivityRow[] = useMemo(() => {
     const stockRows = data.stockEntries.slice(0, 4).map<ActivityRow>(entry => ({
-      kind: entry.entry_type ? formatStockEntryKind(entry) : "Stock entry",
+      kind: entry.entry_type ? formatStockEntryKind(entry as StockEntryKindInput) : "Stock entry",
       subject: `${entry.entry_number ?? `SE-${entry.id}`} - ${firstItemName(entry)}`,
       location: entry.to_location_name ?? entry.from_location_name ?? entry.issued_to_name ?? "Accessible location",
       actor: entry.acknowledged_by_name ?? entry.created_by_name ?? "System",

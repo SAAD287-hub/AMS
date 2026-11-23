@@ -1,9 +1,32 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import { Inter, Instrument_Serif, JetBrains_Mono } from "next/font/google";
 import "@openuidev/react-ui/components.css";
 import "./globals.css";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { TopLoader } from "@/components/TopLoader";
+
+// Self-hosted via next/font to remove the duplicate <link>+@import font load
+// and the render-blocking round-trip to fonts.googleapis.com.
+const inter = Inter({
+  subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
+  display: "swap",
+  variable: "--font-inter",
+});
+const instrumentSerif = Instrument_Serif({
+  subsets: ["latin"],
+  weight: ["400"],
+  style: ["normal", "italic"],
+  display: "swap",
+  variable: "--font-instrument-serif",
+});
+const jetBrainsMono = JetBrains_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500"],
+  display: "swap",
+  variable: "--font-jetbrains-mono",
+});
 
 export const metadata: Metadata = {
   title: {
@@ -48,6 +71,9 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
+  // Extend layout under the iOS gesture bar / Android notch so the Topbar
+  // and bottom chrome stop being partially hidden by the status bar.
+  viewportFit: "cover",
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#7c3aed" },
     { media: "(prefers-color-scheme: dark)", color: "#0F0A1A" },
@@ -57,14 +83,11 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html
+      lang="en"
+      className={`${inter.variable} ${instrumentSerif.variable} ${jetBrainsMono.variable}`}
+    >
       <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
-        <link
-          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap"
-          rel="stylesheet"
-        />
         {/* Apply theme before paint to avoid flash-of-wrong-theme */}
         <script
           dangerouslySetInnerHTML={{

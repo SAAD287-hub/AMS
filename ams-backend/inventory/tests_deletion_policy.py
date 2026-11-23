@@ -60,12 +60,17 @@ class InventoryDeletionPolicyTests(TestCase):
         parent = self._category("Consumables")
         child = self._category("Markers", parent=parent)
 
-        list_resp = self.client.get("/api/inventory/categories/")
+        # The default seeded-category tree + PAGE_SIZE=25 pushes freshly
+        # created fixtures off the first page. Fetch the two specific rows
+        # by id via the retrieve endpoint so this test is resilient to
+        # pagination size changes.
+        parent_resp = self.client.get(f"/api/inventory/categories/{parent.id}/")
+        child_resp = self.client.get(f"/api/inventory/categories/{child.id}/")
 
-        self.assertEqual(list_resp.status_code, 200)
-        rows = self._rows(list_resp)
-        parent_row = next(row for row in rows if row["id"] == parent.id)
-        child_row = next(row for row in rows if row["id"] == child.id)
+        self.assertEqual(parent_resp.status_code, 200)
+        self.assertEqual(child_resp.status_code, 200)
+        parent_row = parent_resp.data
+        child_row = child_resp.data
         self.assertFalse(parent_row["can_delete"])
         self.assertIn("subcategories", " ".join(parent_row["delete_blockers"]).lower())
         self.assertTrue(child_row["can_delete"])

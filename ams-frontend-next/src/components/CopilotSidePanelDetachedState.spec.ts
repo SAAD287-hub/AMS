@@ -119,9 +119,7 @@ describe("detached copilot mirrored state", () => {
   it("keeps the collapsed launcher from restyling the opened detached composer", () => {
     expect(source).toMatch(/copilot-launcher/);
     expect(source).toMatch(/copilot-launcher-icon/);
-    expect(source).toMatch(/copilot-launcher-message/);
-    expect(source).toMatch(/copilot-launcher-cta/);
-    expect(source).toMatch(/<Sparkles size=\{14\}/);
+    expect(source).toMatch(/<Sparkles size=\{22\}/);
     expect(source).toMatch(
       /const closePanel = useCallback\(\(\) => \{[\s\S]*setIsOpen\(false\);[\s\S]*setComposerOpen\(true\);[\s\S]*DETACHED_COMPOSER_OPEN_KEY/,
     );
@@ -145,16 +143,12 @@ describe("detached copilot mirrored state", () => {
     expect(source).not.toMatch(/actionRequests\?\.length\) return;\s+closeComposer/);
     expect(source).not.toMatch(/copilot-search-overlay--drawer/);
     expect(source).not.toMatch(/copilot-drawer-/);
-    // Launcher pill, new floating rounded design (pulsing dot + uppercase
-    // label + mono status text + chevron). Asserts the structural pieces
-    // exist; exact pixel/radius values are implementation detail.
+    // Launcher pill, minimal floating round design (Sparkles icon only).
+    // The old message/CTA elements were removed when the launcher was
+    // simplified to a single-icon affordance.
     expect(styles).toMatch(/\.copilot-launcher \{/);
     expect(styles).toMatch(/\.copilot-launcher \{[\s\S]*border-radius: 999px/);
     expect(styles).toMatch(/\.copilot-launcher-icon \{/);
-    expect(styles).toMatch(/\.copilot-launcher-message \{/);
-    expect(styles).toMatch(/\.copilot-launcher-message \{[\s\S]*text-overflow: ellipsis/);
-    expect(styles).toMatch(/\.copilot-launcher-cta \{/);
-    expect(styles).toMatch(/\.copilot-launcher-cta \{[\s\S]*#f59e0b/);
     // Old bottom-attached shoulder pseudo-elements removed.
     expect(styles).not.toMatch(/\.copilot-launcher::before/);
     expect(styles).not.toMatch(/\.copilot-launcher::after/);
