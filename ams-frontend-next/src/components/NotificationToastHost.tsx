@@ -52,10 +52,9 @@ function severityIcon(severity: string) {
 export function NotificationToastHost() {
   const { user } = useAuth();
   const { feed, markRead } = useNotifications();
-  // Ensure the bus is primed from the live feed. Safe to call alongside the
-  // CopilotSidePanel host, since primeFromInitialFeed is idempotent and
-  // .ingest() dedups by event id, so the bus never emits the same event
-  // twice even with two ingesters.
+  // Ensure the bus is primed from the live feed. Safe to call alongside any
+  // other ingester, since primeFromInitialFeed is idempotent and .ingest()
+  // dedups by event id, so the bus never emits the same event twice.
   useNotificationBusIngest(feed);
 
   const [toasts, setToasts] = useState<VisibleToast[]>([]);

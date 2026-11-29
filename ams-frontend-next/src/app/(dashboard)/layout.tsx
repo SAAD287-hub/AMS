@@ -19,8 +19,13 @@ import "@openuidev/react-ui/components.css";
 // APIs (localStorage, window, SpeechRecognition), and is only rendered for
 // AI-enabled users — static import would ship the entire bundle (plus
 // transitive @openuidev/*) to every dashboard user.
-const CopilotSidePanel = dynamic(
-  () => import("@/components/CopilotSidePanel").then(mod => ({ default: mod.CopilotSidePanel })),
+// CopilotSidePanel is no longer mounted: it was a shell that iframed a
+// separate chat application on NEXT_PUBLIC_COPILOT_URL (localhost:8001),
+// which is not part of this repository and is not running, so the panel only
+// ever showed "localhost refused to connect". Copilot below talks straight to
+// this project's own /api/ai/chat/stream/ endpoint instead.
+const Copilot = dynamic(
+  () => import("@/components/Copilot").then(mod => ({ default: mod.Copilot })),
   { ssr: false },
 );
 
@@ -90,7 +95,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <AppSidebar />
               <div className="main-col">
                 {children}
-                {user?.ai_enabled === true && <CopilotSidePanel key={user.id} />}
+                {user?.ai_enabled === true && <Copilot key={user.id} />}
                 <NotificationToastHost />
               </div>
             </div>

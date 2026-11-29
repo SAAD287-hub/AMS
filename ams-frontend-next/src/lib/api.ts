@@ -63,6 +63,17 @@ export function friendlyMessage(raw: string): string {
   const msg = raw.trim();
   const lower = msg.toLowerCase();
 
+  // --- assistant: never surface backend wiring to the reader ---
+  if (lower.includes("openrouter_api_key") || lower.includes("is not configured")) {
+    return "The assistant is not set up yet. Ask an administrator to finish configuring it.";
+  }
+  if (lower.includes("langchain") && lower.includes("not installed")) {
+    return "The assistant is not set up yet. Ask an administrator to finish configuring it.";
+  }
+  if (lower.includes("enable the assistant in your profile")) {
+    return "Turn the assistant on in your profile settings to use it.";
+  }
+
   // --- unique_together variants (specific pairs before the generic fallback) ---
   if (
     lower.includes("must make a unique set") &&

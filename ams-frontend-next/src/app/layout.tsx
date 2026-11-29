@@ -85,9 +85,15 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
+    // suppressHydrationWarning belongs on <html>, not only on <body>: the
+    // pre-paint script below sets data-theme and style.colorScheme on
+    // document.documentElement, so the client's <html> always carries
+    // attributes the server never rendered. Without this React reports a
+    // root-level mismatch it declines to patch up on every single load.
     <html
       lang="en"
       className={`${inter.variable} ${instrumentSerif.variable} ${jetBrainsMono.variable}`}
+      suppressHydrationWarning
     >
       <head>
         {/* Apply theme before paint to avoid flash-of-wrong-theme */}
