@@ -161,8 +161,8 @@ export function CopilotVoiceOverlay() {
   const hasVoiceGlow = isBusy || isVoiceAgentWorking;
   const voiceGlowColor =
     status === "recording"
-      ? "color-mix(in oklch, var(--danger) 70%, white)"
-      : "color-mix(in oklch, var(--primary) 76%, white)";
+      ? "color-mix(in oklch, var(--danger) 70%, var(--card))"
+      : "color-mix(in oklch, var(--primary) 76%, var(--card))";
   const typedMessage = draftTranscript.trim();
   const canSendDraft = typedMessage.length > 0 && !isBusy;
   const showVoiceOverlay =
@@ -693,7 +693,7 @@ export function CopilotVoiceOverlay() {
                 height: 28,
                 borderRadius: 8,
                 border: "none",
-                background: canSendDraft ? "color-mix(in oklch, var(--ink) 82%, white)" : "color-mix(in oklch, var(--muted) 36%, white)",
+                background: canSendDraft ? "color-mix(in oklch, var(--ink) 82%, var(--card))" : "color-mix(in oklch, var(--muted) 36%, var(--card))",
                 color: "white",
                 display: "grid",
                 placeItems: "center",

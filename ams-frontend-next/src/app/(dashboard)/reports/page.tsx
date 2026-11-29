@@ -1552,16 +1552,54 @@ function metricIcon(tone: Tone | undefined) {
   return <><path d="M21 16V8a2 2 0 00-1-1.73l-7-4a2 2 0 00-2 0l-7 4A2 2 0 003 8v8a2 2 0 001 1.73l7 4a2 2 0 002 0l7-4A2 2 0 0021 16z" /><path d="M3.3 7L12 12l8.7-5M12 22V12" /></>;
 }
 
+// Matched against the WHOLE cell value, not as substrings. The previous
+// version used .includes(), so "Inactive" matched "active" and came out green,
+// and anything containing "out" — a store named "South Store" — came out as a
+// red danger badge.
+const STATUS_TONES: Record<string, "ok" | "warn" | "danger"> = {
+  healthy: "ok",
+  allocated: "ok",
+  active: "ok",
+  completed: "ok",
+  approved: "ok",
+  acknowledged: "ok",
+  capitalized: "ok",
+  pending: "warn",
+  "pending acknowledgement": "warn",
+  low: "warn",
+  "low stock": "warn",
+  revision: "warn",
+  "needs revision": "warn",
+  draft: "warn",
+  "in transit": "warn",
+  inactive: "danger",
+  out: "danger",
+  "out of stock": "danger",
+  lost: "danger",
+  rejected: "danger",
+  disposed: "danger",
+  cancelled: "danger",
+};
+
+function statusTone(value: string) {
+  return STATUS_TONES[value.trim().toLowerCase()];
+}
+
 function statusClass(value: string) {
-  const normalized = value.toLowerCase();
-  if (normalized.includes("healthy") || normalized.includes("allocated") || normalized.includes("active") || normalized.includes("completed")) return styles.ok;
-  if (normalized.includes("pending") || normalized.includes("low") || normalized.includes("revision") || normalized.includes("draft")) return styles.warn;
-  if (normalized.includes("out") || normalized.includes("lost") || normalized.includes("rejected") || normalized.includes("disposed") || normalized.includes("cancelled")) return styles.danger;
+  const tone = statusTone(value);
+  if (tone === "ok") return styles.ok;
+  if (tone === "warn") return styles.warn;
+  if (tone === "danger") return styles.danger;
   return styles.neutral;
 }
 
+// Only a column that genuinely holds a status is rendered as pills, and only
+// when the value is a recognised status. The old version also OR-ed a match
+// against the cell's text, which turned ordinary data into badges, and
+// accepted "purpose"/"action"/"type" columns — so "Current Holder Type" and
+// "Resolution Type" became full columns of grey pills.
 function isStatusCell(column: string, value: string) {
-  return /status|stage|purpose|action|type/i.test(column) || /healthy|allocated|active|completed|pending|low|out|lost|rejected|disposed|cancelled|draft/i.test(value);
+  return /(^|[\s_-])(status|stage)([\s_-]|$)/i.test(column) && statusTone(value) !== undefined;
 }
 
 export default function ReportsPage() {
@@ -2283,41 +2321,19 @@ export default function ReportsPage() {
   );
 }
 
+// The donut, ring and bar charts that used to sit here were decoration: their
+// segments were hardcoded percentages (38/62/80, 61/86, 42/58/88/52) that never
+// read `view`, under captions implying real figures ("Asset value by department
+// (WDV)"). A reader would have taken them for data. The printable summary below
+// is the part built from actual metrics, so it is what remains.
 function SnapshotVisuals({ view }: { view: ReportView }) {
   return (
     <div className={styles.snapshotGrid}>
-      <div className={styles.chartCard}>
-        <h3>Asset value by department (WDV)</h3>
-        <div className={styles.donut} />
-        <div className={styles.legend}>
-          <span><i className={styles.dotBlue} />Fixed asset register</span>
-          <span><i className={styles.dotGreen} />Depreciation entries</span>
-          <span><i className={styles.dotAmber} />Inspection evidence</span>
-        </div>
-      </div>
-      <div className={styles.chartCard}>
-        <h3>Stock status distribution</h3>
-        <div className={styles.ring} />
-        <div className={styles.legend}>
-          <span><i className={styles.dotGreen} />Available</span>
-          <span><i className={styles.dotAmber} />Allocated</span>
-          <span><i className={styles.dotBlue} />In transit</span>
-        </div>
-      </div>
-      <div className={styles.chartCard}>
-        <h3>Inspection stage aging</h3>
-        <div className={styles.bars}>
-          <span style={{ height: "42%" }} />
-          <span style={{ height: "58%" }} />
-          <span style={{ height: "88%" }} />
-          <span style={{ height: "52%" }} />
-        </div>
-      </div>
       <div className={styles.printPreview}>
         <div className={styles.printHeader}>
           <img src="/ned_seal.webp" alt="NED University" />
           <div>
-            <strong>NED UNIVERSITY OF ENGINEERING & TECHNOLOGY</strong>
+            <strong>NED UNIVERSITY OF ENGINEERING &amp; TECHNOLOGY</strong>
             <span>Asset Management System</span>
           </div>
         </div>

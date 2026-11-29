@@ -209,17 +209,17 @@
 }
 .healthAlertWarn {
   background: var(--warn-weak);
-  color: color-mix(in oklch, var(--warn) 80%, black);
+  color: color-mix(in oklch, var(--warn) 80%, var(--ink));
   border: 1px solid color-mix(in oklch, var(--warn) 25%, transparent);
 }
 .healthAlertDanger {
   background: var(--danger-weak);
-  color: color-mix(in oklch, var(--danger) 80%, black);
+  color: color-mix(in oklch, var(--danger) 80%, var(--ink));
   border: 1px solid color-mix(in oklch, var(--danger) 25%, transparent);
 }
 .healthAlertOk {
   background: var(--success-weak);
-  color: color-mix(in oklch, var(--success) 80%, black);
+  color: color-mix(in oklch, var(--success) 80%, var(--ink));
   border: 1px solid color-mix(in oklch, var(--success) 25%, transparent);
 }
 .healthAlertIcon { flex-shrink: 0; margin-top: 1px; }
@@ -1032,14 +1032,14 @@
 
 .trackChip[data-t="quantity"] {
   border-color: color-mix(in oklch, var(--success) 30%, transparent);
-  background: color-mix(in oklch, var(--success) 12%, white);
-  color: color-mix(in oklch, var(--success) 82%, black);
+  background: color-mix(in oklch, var(--success) 12%, var(--card));
+  color: color-mix(in oklch, var(--success) 82%, var(--ink));
 }
 
 .trackChip[data-t="perishable"] {
   border-color: color-mix(in oklch, var(--warn) 32%, transparent);
-  background: color-mix(in oklch, var(--warn-weak) 72%, white);
-  color: color-mix(in oklch, var(--warn) 82%, black);
+  background: color-mix(in oklch, var(--warn-weak) 72%, var(--card));
+  color: color-mix(in oklch, var(--warn) 82%, var(--ink));
 }
 
 .trackChip > span,
@@ -1059,7 +1059,7 @@
 .statusChip[data-tone="warn"] {
   border-color: color-mix(in oklch, var(--warn) 25%, transparent);
   background: var(--warn-weak);
-  color: color-mix(in oklch, var(--warn) 80%, black);
+  color: color-mix(in oklch, var(--warn) 80%, var(--ink));
 }
 
 .statusChip[data-tone="danger"] {
@@ -2127,7 +2127,7 @@ button.distributionDataRow[data-selected="true"] {
   display: grid;
   gap: 5px;
   padding: 18px 20px;
-  background: color-mix(in oklch, var(--primary) 8%, white);
+  background: color-mix(in oklch, var(--primary) 8%, var(--card));
 }
 
 .stockCommandLead span,
@@ -2213,7 +2213,7 @@ button.distributionDataRow[data-selected="true"] {
 }
 
 .panelTextButton:hover {
-  color: color-mix(in oklch, var(--primary) 82%, black);
+  color: color-mix(in oklch, var(--primary) 82%, var(--ink));
 }
 
 .unitPreviewList {

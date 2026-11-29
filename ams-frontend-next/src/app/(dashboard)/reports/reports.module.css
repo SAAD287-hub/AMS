@@ -227,18 +227,29 @@
   margin-top: 4px;
 }
 
+/* repeat(4, minmax(160px, 1fr)) had a hard floor of 4*160 + 3*12 + 28 = 704px.
+   The right panel is ~650px wide at a 1366px viewport, so the fourth control
+   was pushed past the card edge and then silently clipped by
+   .main-col { overflow-x: hidden } — the "data going out of bounds". auto-fit
+   lets the row reflow instead, and is already the pattern used elsewhere. */
 .filters {
   display: grid;
   border-top: 1px solid var(--hairline);
-  grid-template-columns: repeat(4, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
   gap: 12px;
   padding: 14px;
 }
 
+/* Apply/Clear used to be an ordinary grid item, so they landed in a different
+   cell per report depending on how many filters preceded them. Pinned to a
+   full-width row so the primary action is always in the same place. */
 .filterActions {
-  align-items: end;
+  grid-column: 1 / -1;
   display: flex;
+  justify-content: flex-end;
   gap: 8px;
+  border-top: 1px solid var(--hairline);
+  padding-top: 12px;
 }
 
 .traceLookup {
@@ -302,23 +313,33 @@
   padding-top: 20px;
 }
 
+/* Was repeat(4, …) while four reports return five metrics and the snapshot
+   returns eight, leaving an orphan card beside three empty cells. */
 .metricGrid {
   display: grid;
   gap: 8px;
-  grid-template-columns: repeat(4, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
   margin-top: 14px;
 }
 
+/* These sat on --card inside a parent that is also --card, separated only by
+   a --hairline border, so the cards were effectively invisible and the
+   coloured icon disc was the only thing that read. */
 .metric {
   align-items: center;
-  background: var(--card);
-  border: 1px solid var(--hairline);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
   border-radius: var(--radius);
   display: flex;
   gap: 10px;
+  min-width: 0;
   min-height: 72px;
-  padding: 10px;
+  padding: 10px 12px;
 }
+
+/* The icon is fixed-size and the text column must be allowed to shrink;
+   without these two the flex row could not fit and overflowed its card. */
+.metric > :last-child { min-width: 0; }
 
 .metricIcon {
   align-items: center;
@@ -327,6 +348,7 @@
   height: 36px;
   justify-content: center;
   width: 36px;
+  flex: 0 0 36px;
 }
 
 .metricLabel,
@@ -345,7 +367,7 @@
 }
 
 .blue {
-  background: color-mix(in oklch, var(--primary) 11%, white);
+  background: color-mix(in oklch, var(--primary) 11%, var(--card));
   color: var(--primary);
 }
 
@@ -365,7 +387,7 @@
 }
 
 .violet {
-  background: color-mix(in oklch, var(--tier-0) 10%, white);
+  background: color-mix(in oklch, var(--tier-0) 10%, var(--card));
   color: var(--tier-0);
 }
 
@@ -386,9 +408,11 @@
   overflow: auto;
 }
 
+/* min-width: 980px forced a horizontal scrollbar on every report, including
+   the 4- and 5-column ones that fit easily, and sheared the last column flush
+   against the card edge. Wide reports still scroll; narrow ones no longer do. */
 .tableWrap table {
   border-collapse: collapse;
-  min-width: 980px;
   width: 100%;
 }
 
@@ -597,101 +621,23 @@
   color: var(--muted);
 }
 
+/* .donut / .ring / .bars / .legend / .chartCard and their dot classes are
+   gone with the placeholder charts they drew — all three had hardcoded
+   segment percentages and showed no real data. */
 .snapshotGrid {
   display: grid;
   gap: 12px;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(240px, 0.85fr);
   margin-top: 18px;
 }
 
-.chartCard,
 .printPreview {
   padding: 14px;
+  min-height: 100%;
 }
 
-.chartCard h3,
 .printPreview h3 {
   font-size: 13px;
   margin: 0 0 12px;
-}
-
-.donut,
-.ring {
-  aspect-ratio: 1;
-  border-radius: 50%;
-  margin: 0 auto 12px;
-  max-width: 138px;
-}
-
-.donut {
-  background: conic-gradient(var(--primary) 0 38%, var(--success) 38% 62%, var(--warn) 62% 80%, var(--tier-0) 80% 100%);
-  position: relative;
-}
-
-.ring {
-  background: conic-gradient(var(--success) 0 61%, var(--warn) 61% 86%, var(--primary) 86% 100%);
-  position: relative;
-}
-
-.donut::after,
-.ring::after {
-  background: var(--card);
-  border-radius: 50%;
-  content: "";
-  inset: 28%;
-  position: absolute;
-}
-
-.legend {
-  display: grid;
-  gap: 6px;
-}
-
-.legend span {
-  align-items: center;
-  color: var(--muted);
-  display: flex;
-  font-size: 11px;
-  gap: 6px;
-}
-
-.dotBlue,
-.dotGreen,
-.dotAmber {
-  border-radius: 999px;
-  display: inline-block;
-  height: 7px;
-  width: 7px;
-}
-
-.dotBlue {
-  background: var(--primary);
-}
-
-.dotGreen {
-  background: var(--success);
-}
-
-.dotAmber {
-  background: var(--warn);
-}
-
-.bars {
-  align-items: end;
-  display: flex;
-  gap: 18px;
-  height: 146px;
-  padding: 12px;
-}
-
-.bars span {
-  background: linear-gradient(180deg, var(--primary), color-mix(in oklch, var(--primary) 72%, black));
-  border-radius: 4px 4px 0 0;
-  flex: 1;
-}
-
-.printPreview {
-  min-height: 100%;
 }
 
 .printHeader {

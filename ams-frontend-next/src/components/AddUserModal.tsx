@@ -980,7 +980,7 @@ export function AddUserModal({
                             width: 56,
                             height: 56,
                             fontSize: 18,
-                            background: "linear-gradient(135deg, color-mix(in oklch, var(--primary) 82%, white), var(--primary))",
+                            background: "linear-gradient(135deg, color-mix(in oklch, var(--primary) 82%, var(--card)), var(--primary))",
                             border: "1px solid color-mix(in oklch, var(--border) 85%, transparent)",
                           }}
                         >

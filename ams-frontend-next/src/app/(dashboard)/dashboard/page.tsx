@@ -269,10 +269,12 @@ function capabilityTone(level: CapabilityLevel | null | undefined) {
 function DonutChart({ available, allocated, transit, lowStock }: { available: number; allocated: number; transit: number; lowStock: number }) {
   const total = Math.max(available + allocated + transit + lowStock, 1);
   const segments = [
-    { value: available, startColor: "#10b981", endColor: "#059669", label: "Available", gid: "donut-gradient-available" },
-    { value: allocated, startColor: "#8b5cf6", endColor: "#7c3aed", label: "Allocated", gid: "donut-gradient-allocated" },
-    { value: transit, startColor: "#f59e0b", endColor: "#d97706", label: "In transit", gid: "donut-gradient-transit" },
-    { value: lowStock, startColor: "#f43f5e", endColor: "#e11d48", label: "Low stock", gid: "donut-gradient-low" },
+    // Flat token colours. These were hardcoded hex pairs that survived any
+    // palette change — #8b5cf6 in particular left stranded purple on the chart.
+    { value: available, startColor: "var(--success)", endColor: "var(--success)", label: "Available", gid: "donut-gradient-available" },
+    { value: allocated, startColor: "var(--cat-1)", endColor: "var(--cat-1)", label: "Allocated", gid: "donut-gradient-allocated" },
+    { value: transit, startColor: "var(--warn)", endColor: "var(--warn)", label: "In transit", gid: "donut-gradient-transit" },
+    { value: lowStock, startColor: "var(--danger)", endColor: "var(--danger)", label: "Low stock", gid: "donut-gradient-low" },
   ];
   let offset = 25;
 

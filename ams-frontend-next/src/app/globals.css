@@ -78,42 +78,82 @@
 .toast-dismiss:hover { color: var(--ink); }
 
 :root {
-  /* Surface -warm cream/parchment, premium editorial feel */
-  --surface: #F8F6F3;
-  --surface-2: #EFEBE4;
-  --card: #FFFEFB;
-  --overlay: rgba(26, 20, 36, 0.6);
+  /* Surfaces — near-neutral cool slate (chroma <= 0.006). Deliberately almost
+     hueless: the previous palette put every surface on the SAME hue as the
+     accent (~296 vs accent 305), so the accent had nothing to stand against
+     and the whole UI read as one tinted wash. Surfaces stay neutral; colour
+     is spent only on accent and status. */
+  --surface: #F6F7F9;
+  --surface-2: #ECEFF3;
+  --card: #FFFFFF;
+  --raised: #FFFFFF;
+  --overlay: rgba(12, 16, 24, 0.55);
 
-  /* Ink -deep warm charcoal with violet undertone */
-  --ink: #1A1428;
-  --ink-2: #2F2744;
-  --muted: #6B6279;
-  --muted-2: #9A91A6;
-  --hairline: #E8E2D9;
-  --border: #D4CCC0;
-  --border-strong: #A8A197;
+  /* Ink */
+  --ink: #121722;
+  --ink-2: #2B3444;
+  --muted: #5C6678;
+  /* was #9A91A6 = 2.79:1 on surface, below WCAG AA; now 4.69:1 */
+  --muted-2: #686F80;
+  --hairline: #E4E8ED;
+  --border: #D2D8E0;
+  --border-strong: #A6AFBC;
 
-  /* Primary -rich violet (replaces blue, warmer & more premium) */
-  --primary: oklch(0.52 0.21 305);
-  --primary-ink: #ffffff;
-  --primary-weak: oklch(0.965 0.035 305);
-  --primary-weak-border: oklch(0.85 0.09 305);
+  /* Accent — a single azure. Reserved for interactive affordances (primary
+     button, focus ring, active nav, links, selected state). Not for washes. */
+  --primary: #2563EB;
+  --primary-ink: #FFFFFF;
+  --primary-weak: #EFF4FE;
+  --primary-weak-border: #BFD4FB;
 
-  /* Semantic -warm, saturated, editorial */
-  --success: oklch(0.6 0.17 160);
-  --success-weak: oklch(0.965 0.045 160);
-  --warn: oklch(0.72 0.17 70);
-  --warn-weak: oklch(0.965 0.055 70);
-  --danger: oklch(0.6 0.22 18);
-  --danger-weak: oklch(0.965 0.05 18);
-  --tracking-individual: oklch(0.55 0.18 265);
-  --tracking-individual-weak: oklch(0.965 0.04 265);
-  --tracking-individual-border: oklch(0.85 0.08 265);
+  /* Semantic — status only, never decoration */
+  --success: oklch(0.58 0.15 155);
+  --success-weak: oklch(0.965 0.04 155);
+  --warn: oklch(0.70 0.15 72);
+  --warn-weak: oklch(0.965 0.05 72);
+  --danger: oklch(0.58 0.20 25);
+  --danger-weak: oklch(0.965 0.045 25);
+  --info: oklch(0.58 0.14 240);
+  --info-weak: oklch(0.965 0.035 240);
+  --tracking-individual: oklch(0.55 0.14 280);
+  --tracking-individual-weak: oklch(0.965 0.035 280);
+  --tracking-individual-border: oklch(0.85 0.07 280);
+
+  /* Categorical ramp — for charts and tier chips, where hues must be told
+     apart rather than carry meaning. Replaces the raw oklch literals that
+     were scattered through component stylesheets. */
+  --cat-1: oklch(0.58 0.14 240);
+  --cat-2: oklch(0.58 0.13 185);
+  --cat-3: oklch(0.60 0.14 155);
+  --cat-4: oklch(0.70 0.14 72);
+  --cat-5: oklch(0.60 0.17 25);
+  --cat-6: oklch(0.56 0.14 300);
 
   /* Tier colors for power_level */
-  --tier-0: oklch(0.5 0.21 305); /* Global admin -primary violet */
-  --tier-1: oklch(0.55 0.17 185); /* Departmental -teal */
-  --tier-3: oklch(0.6 0.1 65);    /* Personal -warm amber */
+  --tier-0: var(--cat-1); /* Global admin */
+  --tier-1: var(--cat-2); /* Departmental */
+  --tier-3: var(--cat-4); /* Personal */
+
+  /* Tints — the supported way to lay a token over a surface. Mixing a token
+     with literal `white` hardcodes a lightness DIRECTION, so those rules kept
+     producing pale light-mode chips on dark cards (133 such sites existed).
+     These resolve correctly in both themes because the mix partner is a
+     surface token. */
+  --tint-primary: color-mix(in oklch, var(--primary) 10%, var(--card));
+  --tint-success: color-mix(in oklch, var(--success) 12%, var(--card));
+  --tint-warn: color-mix(in oklch, var(--warn) 14%, var(--card));
+  --tint-danger: color-mix(in oklch, var(--danger) 12%, var(--card));
+  --tint-info: color-mix(in oklch, var(--info) 12%, var(--card));
+  --tint-neutral: color-mix(in oklch, var(--ink) 5%, var(--card));
+
+  /* Aliases for names referenced across the app that were never defined.
+     --text-1/--text-2 alone are used 70 times in 16 files; with no definition
+     those declarations were invalid and the text silently inherited. */
+  --text-1: var(--ink);
+  --text-2: var(--ink-2);
+  --muted-foreground: var(--muted);
+  --accent: var(--primary);
+  --ok: var(--success);
 
   /* Type */
   --font-sans: var(--font-inter), 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;
@@ -144,41 +184,55 @@
 }
 
 /* ============================================================
-   Dark mode -rich violet-slate palette
+   Dark mode — neutral slate
    Applied when `data-theme="dark"` is on <html>.
+   Surfaces step ~+3.5 L* apart (measured), which is the separation that
+   actually reads; WCAG contrast ratio is the wrong metric down here because
+   it compresses to ~1.1:1 for any pair of near-blacks.
    ============================================================ */
 [data-theme="dark"] {
-  --surface: #0F0A1A;
-  --surface-2: #1A1328;
-  --card: #1E1733;
-  --overlay: rgba(0, 0, 0, 0.7);
+  --surface: #0B0E14;
+  --surface-2: #121722;
+  --card: #171D29;
+  --raised: #1F2634;
+  --overlay: rgba(0, 0, 0, 0.72);
 
-  --ink: #F5F3FA;
-  --ink-2: #D4CFE4;
-  --muted: #9B93B5;
-  --muted-2: #6B6386;
-  --hairline: #2A2240;
-  --border: #3A3156;
-  --border-strong: #544A73;
+  --ink: #E9EDF4;
+  --ink-2: #C2CAD8;
+  --muted: #8B96A8;
+  /* was #6B6386 = 3.06:1 on card, below AA; now 4.53:1 */
+  --muted-2: #79859A;
+  --hairline: #232B38;
+  --border: #2E3847;
+  --border-strong: #445063;
 
-  --primary: oklch(0.68 0.2 305);
-  --primary-ink: #0F0A1A;
-  --primary-weak: oklch(0.25 0.1 305);
-  --primary-weak-border: oklch(0.42 0.14 305);
+  --primary: #5B9DFF;
+  --primary-ink: #0B0E14;
+  --primary-weak: #16233A;
+  --primary-weak-border: #2B4573;
 
-  --success: oklch(0.72 0.17 160);
-  --success-weak: oklch(0.25 0.08 160);
-  --warn: oklch(0.78 0.15 70);
-  --warn-weak: oklch(0.3 0.08 70);
-  --danger: oklch(0.7 0.2 18);
-  --danger-weak: oklch(0.28 0.1 18);
-  --tracking-individual: oklch(0.7 0.15 265);
-  --tracking-individual-weak: oklch(0.25 0.08 265);
-  --tracking-individual-border: oklch(0.42 0.11 265);
+  --success: oklch(0.72 0.15 155);
+  --success-weak: oklch(0.26 0.06 155);
+  --warn: oklch(0.78 0.14 72);
+  --warn-weak: oklch(0.29 0.06 72);
+  --danger: oklch(0.68 0.18 25);
+  --danger-weak: oklch(0.28 0.08 25);
+  --info: oklch(0.72 0.13 240);
+  --info-weak: oklch(0.27 0.06 240);
+  --tracking-individual: oklch(0.72 0.12 280);
+  --tracking-individual-weak: oklch(0.26 0.06 280);
+  --tracking-individual-border: oklch(0.42 0.09 280);
 
-  --tier-0: oklch(0.68 0.2 305);
-  --tier-1: oklch(0.7 0.15 185);
-  --tier-3: oklch(0.72 0.12 65);
+  --cat-1: oklch(0.72 0.13 240);
+  --cat-2: oklch(0.72 0.12 185);
+  --cat-3: oklch(0.73 0.13 155);
+  --cat-4: oklch(0.78 0.13 72);
+  --cat-5: oklch(0.70 0.16 25);
+  --cat-6: oklch(0.70 0.13 300);
+
+  --tier-0: var(--cat-1);
+  --tier-1: var(--cat-2);
+  --tier-3: var(--cat-4);
 
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.3);
   --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35), 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -188,10 +242,11 @@
 
 /* Dark-mode specific tweaks for things that use hard-coded light tints */
 [data-theme="dark"] body {
-  background:
-    radial-gradient(ellipse at top left, color-mix(in oklch, var(--primary) 25%, transparent) 0%, transparent 50%),
-    radial-gradient(ellipse at bottom right, color-mix(in oklch, oklch(0.55 0.2 350) 15%, transparent) 0%, transparent 50%),
-    var(--surface);
+  /* Was two full-page radials — 25% accent top-left and a raw magenta
+     oklch(0.55 0.2 350) bottom-right. The magenta was a literal no palette
+     change could reach, and tinting the whole page is what stopped the
+     accent from reading as an accent. */
+  background: var(--surface);
 }
 [data-theme="dark"] input,
 [data-theme="dark"] textarea,
@@ -201,13 +256,13 @@
 [data-theme="dark"] .btn {
   background: linear-gradient(180deg,
     color-mix(in oklch, var(--card) 85%, white 2%) 0%,
-    color-mix(in oklch, var(--card) 70%, black) 100%);
+    color-mix(in oklch, var(--card) 70%, var(--ink)) 100%);
   color: var(--ink);
 }
 [data-theme="dark"] .btn:hover {
   background: linear-gradient(180deg,
     color-mix(in oklch, var(--card) 92%, white 4%) 0%,
-    color-mix(in oklch, var(--card) 80%, black) 100%);
+    color-mix(in oklch, var(--card) 80%, var(--ink)) 100%);
   border-color: var(--border-strong);
 }
 /* Dark-mode chip & pill overrides -swap white-based tints for card-based */
@@ -506,7 +561,7 @@ summary:focus-visible {
 .btn:hover {
   background:
     linear-gradient(180deg,
-      color-mix(in oklch, var(--surface-2) 64%, white) 0%,
+      color-mix(in oklch, var(--surface-2) 64%, var(--card)) 0%,
       var(--surface-2) 100%);
   border-color: var(--border-strong);
   box-shadow:
@@ -562,9 +617,9 @@ summary:focus-visible {
 .btn-primary:hover {
   background:
     linear-gradient(180deg,
-      color-mix(in oklch, var(--primary) 86%, white) 0%,
+      color-mix(in oklch, var(--primary) 86%, var(--card)) 0%,
       color-mix(in oklch, var(--primary) 96%, white) 100%);
-  border-color: color-mix(in oklch, var(--primary) 86%, black);
+  border-color: color-mix(in oklch, var(--primary) 86%, var(--ink));
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
     inset 0 0 0 1px rgba(255, 255, 255, 0.06),
@@ -573,7 +628,7 @@ summary:focus-visible {
 .btn-primary:active {
   background:
     linear-gradient(180deg,
-      color-mix(in oklch, var(--primary) 86%, white) 0%,
+      color-mix(in oklch, var(--primary) 86%, var(--card)) 0%,
       color-mix(in oklch, var(--primary) 96%, white) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.14),
@@ -715,54 +770,54 @@ summary:focus-visible {
 }
 .chip-tracking-quantity {
   border-color: color-mix(in oklch, var(--success) 30%, transparent);
-  background: color-mix(in oklch, var(--success) 12%, white);
-  color: color-mix(in oklch, var(--success) 82%, black);
+  background: color-mix(in oklch, var(--success) 12%, var(--card));
+  color: color-mix(in oklch, var(--success) 82%, var(--ink));
 }
 .chip-tracking-perishable {
   border-color: color-mix(in oklch, var(--warn) 32%, transparent);
-  background: color-mix(in oklch, var(--warn-weak) 72%, white);
-  color: color-mix(in oklch, var(--warn) 82%, black);
+  background: color-mix(in oklch, var(--warn-weak) 72%, var(--card));
+  color: color-mix(in oklch, var(--warn) 82%, var(--ink));
 }
 .chip-location-type-university {
   border-color: color-mix(in oklch, oklch(0.6 0.18 55) 32%, transparent);
-  background: color-mix(in oklch, oklch(0.6 0.18 55) 12%, white);
+  background: color-mix(in oklch, oklch(0.6 0.18 55) 12%, var(--card));
   color: oklch(0.5 0.17 55);
 }
 .chip-location-type-department {
   border-color: color-mix(in oklch, oklch(0.58 0.14 185) 32%, transparent);
-  background: color-mix(in oklch, oklch(0.58 0.14 185) 12%, white);
+  background: color-mix(in oklch, oklch(0.58 0.14 185) 12%, var(--card));
   color: oklch(0.46 0.14 185);
 }
 .chip-location-type-building {
   border-color: color-mix(in oklch, oklch(0.5 0.1 210) 30%, transparent);
-  background: color-mix(in oklch, oklch(0.5 0.1 210) 10%, white);
+  background: color-mix(in oklch, oklch(0.5 0.1 210) 10%, var(--card));
   color: oklch(0.42 0.1 210);
 }
 .chip-location-type-room,
 .chip-location-type-office {
   border-color: color-mix(in oklch, var(--success) 28%, transparent);
-  background: color-mix(in oklch, var(--success) 10%, white);
-  color: color-mix(in oklch, var(--success) 82%, black);
+  background: color-mix(in oklch, var(--success) 10%, var(--card));
+  color: color-mix(in oklch, var(--success) 82%, var(--ink));
 }
 .chip-location-type-lab {
   border-color: color-mix(in oklch, oklch(0.53 0.12 290) 28%, transparent);
-  background: color-mix(in oklch, oklch(0.53 0.12 290) 10%, white);
+  background: color-mix(in oklch, oklch(0.53 0.12 290) 10%, var(--card));
   color: oklch(0.45 0.13 290);
 }
 .chip-location-type-av-hall,
 .chip-location-type-auditorium {
   border-color: color-mix(in oklch, oklch(0.55 0.12 330) 28%, transparent);
-  background: color-mix(in oklch, oklch(0.55 0.12 330) 10%, white);
+  background: color-mix(in oklch, oklch(0.55 0.12 330) 10%, var(--card));
   color: oklch(0.45 0.13 330);
 }
 .chip-location-type-junkyard {
   border-color: color-mix(in oklch, var(--danger) 28%, transparent);
-  background: color-mix(in oklch, var(--danger-weak) 78%, white);
+  background: color-mix(in oklch, var(--danger-weak) 78%, var(--card));
   color: var(--danger);
 }
 .chip-location-type-other {
   border-color: color-mix(in oklch, var(--ink) 14%, transparent);
-  background: color-mix(in oklch, var(--surface-2) 70%, white);
+  background: color-mix(in oklch, var(--surface-2) 70%, var(--card));
   color: var(--ink-2);
 }
 .location-type-chips {
@@ -1125,7 +1180,7 @@ kbd {
   height: 20px;
   padding: 0 6px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--danger) 16%, white);
+  background: color-mix(in oklch, var(--danger) 16%, var(--card));
   border: 1px solid color-mix(in oklch, var(--danger) 28%, transparent);
   color: var(--danger);
   display: inline-flex;
@@ -1233,7 +1288,7 @@ kbd {
   border: 1px solid color-mix(in oklch, var(--ink) 10%, var(--hairline));
   border-radius: 50%;
   background: linear-gradient(180deg,
-    color-mix(in oklch, var(--primary) 85%, white) 0%,
+    color-mix(in oklch, var(--primary) 85%, var(--card)) 0%,
     var(--primary) 100%);
   color: white;
   font-family: var(--font-sans);
@@ -1293,7 +1348,7 @@ kbd {
 
 .copilot-launcher--approval {
   background: linear-gradient(180deg,
-    color-mix(in oklch, var(--danger) 88%, white) 0%,
+    color-mix(in oklch, var(--danger) 88%, var(--card)) 0%,
     var(--danger) 100%);
   border-color: color-mix(in oklch, var(--danger) 55%, transparent);
   animation: copilot-launcher-pulse 1.6s ease-in-out infinite;
@@ -1598,13 +1653,13 @@ kbd {
 }
 
 .copilot-search-approval-bubble-action.is-reject {
-  border-color: color-mix(in oklch, var(--danger) 54%, white);
+  border-color: color-mix(in oklch, var(--danger) 54%, var(--card));
   background: rgba(255, 255, 255, 0.82);
   color: var(--danger);
 }
 
 .copilot-search-approval-bubble-action.is-reject:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--danger) 7%, white);
+  background: color-mix(in oklch, var(--danger) 7%, var(--card));
 }
 
 .copilot-search-approval-bubble-action.is-approve {
@@ -1715,7 +1770,7 @@ kbd {
   width: 36px;
   height: 20px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--muted) 22%, white);
+  background: color-mix(in oklch, var(--muted) 22%, var(--card));
   position: relative;
   transition: background var(--t-fast);
 }
@@ -1734,7 +1789,7 @@ kbd {
 }
 
 .copilot-search-toggle.is-on .copilot-search-toggle-knob {
-  background: color-mix(in oklch, var(--ink) 82%, white);
+  background: color-mix(in oklch, var(--ink) 82%, var(--card));
 }
 
 .copilot-search-toggle.is-on .copilot-search-toggle-knob::after {
@@ -1777,11 +1832,11 @@ kbd {
 .copilot-search-send {
   width: 30px;
   height: 30px;
-  border: 1px solid color-mix(in oklch, var(--ink) 88%, white);
+  border: 1px solid color-mix(in oklch, var(--ink) 88%, var(--card));
   border-radius: 999px;
   background:
     linear-gradient(180deg,
-      color-mix(in oklch, var(--ink) 88%, white) 0%,
+      color-mix(in oklch, var(--ink) 88%, var(--card)) 0%,
       var(--ink) 100%);
   color: color-mix(in oklch, white 94%, var(--ink));
   box-shadow:
@@ -1811,8 +1866,8 @@ kbd {
 }
 
 .copilot-search-send:disabled {
-  background: color-mix(in oklch, var(--muted) 36%, white);
-  border-color: color-mix(in oklch, var(--muted) 28%, white);
+  background: color-mix(in oklch, var(--muted) 36%, var(--card));
+  border-color: color-mix(in oklch, var(--muted) 28%, var(--card));
   box-shadow: none;
   cursor: not-allowed;
 }
@@ -1828,15 +1883,15 @@ kbd {
 .copilot-search-send.is-loading {
   width: 28px;
   height: 28px;
-  background: color-mix(in oklch, var(--muted) 36%, white);
-  border-color: color-mix(in oklch, var(--muted) 28%, white);
+  background: color-mix(in oklch, var(--muted) 36%, var(--card));
+  border-color: color-mix(in oklch, var(--muted) 28%, var(--card));
   color: var(--muted-foreground, #6b7280);
   box-shadow: none;
   cursor: pointer;
 }
 
 .copilot-search-send.is-loading:hover {
-  background: color-mix(in oklch, var(--muted) 50%, white);
+  background: color-mix(in oklch, var(--muted) 50%, var(--card));
   opacity: 1;
 }
 
@@ -2136,7 +2191,7 @@ kbd {
   padding: 0 8px;
   border: 1px solid var(--hairline);
   border-radius: 999px;
-  background: color-mix(in oklch, var(--surface) 86%, white);
+  background: color-mix(in oklch, var(--surface) 86%, var(--card));
   color: var(--muted);
   font-size: 11px;
   font-weight: 600;
@@ -2288,7 +2343,7 @@ kbd {
   cursor: pointer;
 }
 .tb-notify-header-action:hover {
-  color: color-mix(in oklch, var(--primary) 82%, black);
+  color: color-mix(in oklch, var(--primary) 82%, var(--ink));
   text-decoration: underline;
 }
 .tb-notify-header-action:disabled {
@@ -2330,25 +2385,23 @@ kbd {
   align-items: stretch;
   gap: 6px;
   padding: 10px 32px 10px 12px;
-  border: 1px solid var(--hairline);
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--toast-tone, var(--primary));
   border-radius: 10px;
-  background: color-mix(in oklch, var(--card) 96%, white);
-  box-shadow:
-    0 14px 30px -16px rgba(15, 23, 42, 0.32),
-    0 1px 0 rgba(255, 255, 255, 0.7) inset;
+  background: var(--raised);
+  box-shadow: var(--shadow-lg);
   pointer-events: auto;
   animation: ams-toast-slide-in 0.18s ease-out both;
 }
 
-.ams-toast--warning {
-  border-color: #fde68a;
-  background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
-}
-
-.ams-toast--critical {
-  border-color: color-mix(in oklch, var(--danger) 40%, white);
-  background: color-mix(in oklch, var(--danger) 6%, white);
-}
+/* Severity is carried by the left rule and the icon chip, not by repainting
+   the whole surface. The warning variant used to be a hardcoded light-mode
+   gradient (#fffbeb -> #fef3c7) with no dark override, so in dark mode it
+   rendered as a cream card with var(--ink) text on it: 1.01:1. */
+.ams-toast--info     { --toast-tone: var(--info); }
+.ams-toast--success  { --toast-tone: var(--success); }
+.ams-toast--warning  { --toast-tone: var(--warn); }
+.ams-toast--critical { --toast-tone: var(--danger); }
 
 .ams-toast-link {
   display: block;
@@ -2375,18 +2428,17 @@ kbd {
   flex: 0 0 auto;
   margin-top: 1px;
   border-radius: 6px;
-  background: color-mix(in oklch, var(--ink) 6%, white);
-  color: var(--muted);
+  background: color-mix(in oklch, var(--toast-tone, var(--ink)) 16%, var(--raised));
+  color: var(--toast-tone, var(--muted));
 }
 
-.ams-toast-icon--warning {
-  background: #fde68a;
-  color: #92400e;
-}
-
+.ams-toast-icon--info,
+.ams-toast-icon--success,
+.ams-toast-icon--warning,
 .ams-toast-icon--critical {
-  background: color-mix(in oklch, var(--danger) 18%, white);
-  color: var(--danger);
+  /* tone comes from --toast-tone on the parent .ams-toast--* */
+  background: color-mix(in oklch, var(--toast-tone) 18%, var(--raised));
+  color: var(--toast-tone);
 }
 
 .ams-toast-text {
@@ -2520,7 +2572,7 @@ kbd {
   height: 17px;
   padding: 0 5px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--ink) 7%, white);
+  background: color-mix(in oklch, var(--ink) 7%, var(--card));
   color: inherit;
   display: inline-flex;
   align-items: center;
@@ -2670,7 +2722,7 @@ kbd {
   --notify-tone: var(--danger);
 }
 .tb-notify-row:hover {
-  background: color-mix(in oklch, var(--surface-2) 52%, white);
+  background: color-mix(in oklch, var(--surface-2) 52%, var(--card));
   text-decoration: none;
 }
 .tb-notify-row.is-read {
@@ -2680,7 +2732,7 @@ kbd {
   width: 32px;
   height: 32px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--primary) 11%, white);
+  background: color-mix(in oklch, var(--primary) 11%, var(--card));
   color: var(--primary);
   border: 1px solid color-mix(in oklch, var(--primary) 12%, transparent);
   display: inline-flex;
@@ -2694,12 +2746,12 @@ kbd {
   position: relative;
 }
 .tb-notify-avatar.is-warning {
-  background: color-mix(in oklch, var(--warn) 14%, white);
-  color: color-mix(in oklch, var(--warn) 78%, black);
+  background: color-mix(in oklch, var(--warn) 14%, var(--card));
+  color: color-mix(in oklch, var(--warn) 78%, var(--ink));
   border-color: color-mix(in oklch, var(--warn) 18%, transparent);
 }
 .tb-notify-avatar.is-critical {
-  background: color-mix(in oklch, var(--danger) 13%, white);
+  background: color-mix(in oklch, var(--danger) 13%, var(--card));
   color: var(--danger);
   border-color: color-mix(in oklch, var(--danger) 20%, transparent);
 }
@@ -2718,7 +2770,7 @@ kbd {
   width: 26px;
   height: 26px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--notify-tone) 14%, white);
+  background: color-mix(in oklch, var(--notify-tone) 14%, var(--card));
   color: var(--notify-tone);
   box-shadow: var(--shadow-sm);
   display: inline-flex;
@@ -2789,17 +2841,17 @@ kbd {
 .tb-notify-chip.is-info {
   color: var(--primary);
   border-color: color-mix(in oklch, var(--primary) 24%, transparent);
-  background: color-mix(in oklch, var(--primary) 10%, white);
+  background: color-mix(in oklch, var(--primary) 10%, var(--card));
 }
 .tb-notify-chip.is-warning {
   color: var(--warn);
   border-color: color-mix(in oklch, var(--warn) 24%, transparent);
-  background: color-mix(in oklch, var(--warn) 10%, white);
+  background: color-mix(in oklch, var(--warn) 10%, var(--card));
 }
 .tb-notify-chip.is-critical {
   color: var(--danger);
   border-color: color-mix(in oklch, var(--danger) 24%, transparent);
-  background: color-mix(in oklch, var(--danger) 10%, white);
+  background: color-mix(in oklch, var(--danger) 10%, var(--card));
 }
 .tb-notify-unread-dot {
   width: 6px;
@@ -2814,7 +2866,7 @@ kbd {
   padding: 8px 10px;
   border: 1px solid var(--hairline);
   border-radius: 4px;
-  background: color-mix(in oklch, var(--surface) 62%, white);
+  background: color-mix(in oklch, var(--surface) 62%, var(--card));
   color: var(--ink-2);
   font-size: 11.5px;
   line-height: 1.4;
@@ -4113,9 +4165,9 @@ kbd {
 .top-loader-bar {
   height: 100%;
   background: linear-gradient(90deg,
-    color-mix(in oklch, var(--primary) 70%, white) 0%,
+    color-mix(in oklch, var(--primary) 70%, var(--card)) 0%,
     var(--primary) 50%,
-    color-mix(in oklch, var(--primary) 60%, white) 100%);
+    color-mix(in oklch, var(--primary) 60%, var(--card)) 100%);
   box-shadow:
     0 0 10px color-mix(in oklch, var(--primary) 60%, transparent),
     0 0 4px color-mix(in oklch, var(--primary) 50%, transparent);
@@ -4123,9 +4175,11 @@ kbd {
   border-radius: 0 2px 2px 0;
 }
 
-/* Hide the redundant "LIST -X of Y" row above tables.
-   The bottom ListPagination summary already shows the count meaningfully. */
-.table-card-head:has(.table-count) { display: none; }
+/* Hide the redundant "X of Y" count above tables — the bottom ListPagination
+   summary already states it. Scoped to the count itself: hiding the whole
+   .table-card-head (what :has() did) also removed the table's title, so
+   "Recent activity in your scope" and several list eyebrows rendered blank. */
+.table-card-head .table-count { display: none; }
 .table-card-head-left { display: flex; align-items: center; gap: 14px; }
 .table-count {
   display: flex; align-items: baseline; gap: 4px;
@@ -4133,6 +4187,14 @@ kbd {
   color: var(--muted);
 }
 .table-count .mono { color: var(--ink); font-weight: 550; }
+/* Identifying detail in a table head (asset number, item name) — looks like
+   .table-count but is content, not a redundant count, so it stays visible. */
+.table-head-meta {
+  display: flex; align-items: baseline; gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.table-head-meta .mono { color: var(--ink); font-weight: 550; }
 
 .data-table {
   width: 100%;
@@ -4818,8 +4880,8 @@ kbd {
   transition: background var(--t-fast), border-color var(--t-fast), transform var(--t-fast), box-shadow var(--t-fast);
 }
 .subcategory-add-btn:hover:not(:disabled) {
-  background: color-mix(in oklch, var(--primary) 88%, black);
-  border-color: color-mix(in oklch, var(--primary) 88%, black);
+  background: color-mix(in oklch, var(--primary) 88%, var(--ink));
+  border-color: color-mix(in oklch, var(--primary) 88%, var(--ink));
   box-shadow: 0 2px 6px color-mix(in oklch, var(--primary) 35%, transparent);
   transform: translateY(-0.5px);
 }
@@ -4863,7 +4925,7 @@ kbd {
 }
 .chip-sub {
   border-color: color-mix(in oklch, var(--primary) 20%, transparent);
-  background: color-mix(in oklch, var(--primary) 6%, white);
+  background: color-mix(in oklch, var(--primary) 6%, var(--card));
   color: var(--ink-2);
   font-size: 11px;
   padding: 2px 8px;
@@ -5146,7 +5208,7 @@ kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in oklch, var(--warn) 18%, white);
+  background: color-mix(in oklch, var(--warn) 18%, var(--card));
   color: var(--warn);
 }
 
@@ -5180,7 +5242,7 @@ kbd {
 }
 
 .inspection-return-intro.is-danger .inspection-return-intro-icon {
-  background: color-mix(in oklch, var(--danger) 14%, white);
+  background: color-mix(in oklch, var(--danger) 14%, var(--card));
   color: var(--danger);
 }
 
@@ -7850,7 +7912,7 @@ button:active,
   color: var(--primary);
 }
 .claude-action-primary:hover {
-  background: color-mix(in oklch, var(--primary) 12%, white);
+  background: color-mix(in oklch, var(--primary) 12%, var(--card));
   color: var(--primary);
 }
 .claude-action-danger {
@@ -7967,7 +8029,7 @@ button:active,
   align-items: flex-start;
   gap: 12px;
   padding: 16px;
-  border: 1px solid color-mix(in oklch, var(--danger) 18%, white);
+  border: 1px solid color-mix(in oklch, var(--danger) 18%, var(--card));
   border-radius: var(--radius-lg);
   background: var(--danger-weak);
   color: var(--danger);
@@ -7998,7 +8060,7 @@ button:active,
   gap: 16px;
   padding: 14px 20px;
   border-bottom: 1px solid var(--border);
-  background: color-mix(in oklch, var(--surface) 62%, white);
+  background: color-mix(in oklch, var(--surface) 62%, var(--card));
 }
 .claude-detail-card-head-text {
   min-width: 0;
@@ -8036,7 +8098,7 @@ button:active,
   justify-content: space-between;
   padding: 14px 20px;
   border-top: 1px solid var(--border);
-  background: color-mix(in oklch, var(--surface) 55%, white);
+  background: color-mix(in oklch, var(--surface) 55%, var(--card));
 }
 
 .claude-info-grid {
@@ -8108,7 +8170,7 @@ button:active,
   overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  background: color-mix(in oklch, var(--surface) 60%, white);
+  background: color-mix(in oklch, var(--surface) 60%, var(--card));
   color: inherit;
   text-decoration: none;
   box-shadow: var(--shadow-sm);
@@ -8417,7 +8479,7 @@ button:active,
 }
 .detail-notice-info {
   border-left-color: var(--primary);
-  background: color-mix(in oklch, var(--primary) 8%, white);
+  background: color-mix(in oklch, var(--primary) 8%, var(--card));
 }
 [data-theme="dark"] .detail-notice-info {
   background: color-mix(in oklch, var(--primary) 14%, var(--card));
@@ -8804,18 +8866,18 @@ button:active,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: color-mix(in oklch, var(--primary) 12%, white);
+  background: color-mix(in oklch, var(--primary) 12%, var(--card));
   color: var(--primary);
   font-family: var(--font-mono);
   font-size: 16px;
   font-weight: 700;
 }
 .section-accent-success .inspection-active-stage-icon {
-  background: color-mix(in oklch, var(--success) 14%, white);
+  background: color-mix(in oklch, var(--success) 14%, var(--card));
   color: var(--success);
 }
 .section-accent-danger .inspection-active-stage-icon {
-  background: color-mix(in oklch, var(--danger) 14%, white);
+  background: color-mix(in oklch, var(--danger) 14%, var(--card));
   color: var(--danger);
 }
 .inspection-active-stage-copy {
@@ -9065,7 +9127,7 @@ button:active,
 }
 
 .stock-ack-form {
-  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 58%, white), var(--card));
+  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 58%, var(--card)), var(--card));
 }
 
 .stock-ack-form-inner {
@@ -9181,7 +9243,7 @@ button:active,
 .stock-ack-form .input,
 .stock-ack-form select {
   height: 34px;
-  background: color-mix(in oklch, var(--card) 88%, white);
+  background: color-mix(in oklch, var(--card) 88%, var(--card));
 }
 
 .stock-ack-form .field-label {
@@ -9387,7 +9449,7 @@ button:active,
 .stock-correction-metric {
   min-height: 62px;
   padding: 10px 12px;
-  background: color-mix(in oklch, var(--surface) 72%, white);
+  background: color-mix(in oklch, var(--surface) 72%, var(--card));
   border: 1px solid var(--hairline);
   border-radius: var(--radius);
   display: grid;
@@ -10492,7 +10554,7 @@ button:active,
 }
 .detail-linked-row:hover {
   border-color: var(--primary-weak-border);
-  background: color-mix(in oklch, var(--primary) 4%, white);
+  background: color-mix(in oklch, var(--primary) 4%, var(--card));
 }
 .detail-linked-main {
   min-width: 0;
@@ -11130,7 +11192,7 @@ button:active,
   padding: 11px 12px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
-  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 86%, white), var(--card));
+  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 86%, var(--card)), var(--card));
 }
 .stage3-preview-card.is-placeholder {
   background: var(--surface);
@@ -11247,7 +11309,7 @@ button:active,
   padding: 16px;
   border: 1px solid var(--hairline);
   border-radius: var(--radius-md);
-  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 76%, white), var(--card));
+  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 76%, var(--card)), var(--card));
 }
 .inspection-finance-card-head {
   display: flex;
@@ -11447,7 +11509,7 @@ button:active,
   align-items: center;
   justify-content: center;
   border-radius: 9px;
-  background: color-mix(in oklch, var(--primary) 12%, white);
+  background: color-mix(in oklch, var(--primary) 12%, var(--card));
   color: var(--primary);
   font-family: var(--font-mono);
   font-size: 10.5px;
@@ -12105,7 +12167,7 @@ body {
   padding: 10px 14px 10px 10px;
   border: 1px solid color-mix(in oklch, var(--primary) 18%, var(--border));
   border-radius: 18px;
-  background: linear-gradient(145deg, color-mix(in oklch, var(--card) 92%, white), color-mix(in oklch, var(--surface) 72%, white));
+  background: linear-gradient(145deg, color-mix(in oklch, var(--card) 92%, white), color-mix(in oklch, var(--surface) 72%, var(--card)));
   box-shadow: 0 16px 36px -18px rgba(14, 17, 22, 0.42), 0 8px 18px -14px rgba(14, 17, 22, 0.22);
   color: var(--ink);
   cursor: pointer;
@@ -12123,7 +12185,7 @@ body {
   align-items: center;
   justify-content: center;
   border-radius: 12px;
-  background: linear-gradient(135deg, color-mix(in oklch, var(--primary) 84%, white), color-mix(in oklch, var(--primary) 60%, black));
+  background: linear-gradient(135deg, color-mix(in oklch, var(--primary) 84%, var(--card)), color-mix(in oklch, var(--primary) 60%, var(--ink)));
   color: var(--primary-ink);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
@@ -12162,7 +12224,7 @@ body {
   border-radius: 24px;
   background:
     radial-gradient(circle at top right, color-mix(in oklch, var(--primary) 12%, transparent), transparent 28%),
-    linear-gradient(180deg, color-mix(in oklch, var(--card) 92%, white), color-mix(in oklch, var(--surface) 80%, white));
+    linear-gradient(180deg, color-mix(in oklch, var(--card) 92%, white), color-mix(in oklch, var(--surface) 80%, var(--card)));
   box-shadow: 0 30px 60px -24px rgba(14, 17, 22, 0.45), 0 14px 28px -18px rgba(14, 17, 22, 0.24);
   transform: translateX(calc(100% + 32px));
   opacity: 0;
@@ -12178,7 +12240,7 @@ body {
 .assistant-panel-chrome {
   padding: 20px 22px 16px;
   border-bottom: 1px solid color-mix(in oklch, var(--primary) 8%, var(--hairline));
-  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 84%, white), transparent);
+  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 84%, var(--card)), transparent);
 }
 .assistant-panel-header {
   display: flex;
@@ -12211,7 +12273,7 @@ body {
   padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--hairline);
-  background: color-mix(in oklch, var(--card) 84%, white);
+  background: color-mix(in oklch, var(--card) 84%, var(--card));
   font-size: 11.5px;
   color: var(--ink-2);
 }
@@ -12242,7 +12304,7 @@ body {
 }
 .assistant-message.is-user {
   margin-left: 72px;
-  background: linear-gradient(180deg, color-mix(in oklch, var(--primary) 9%, white), color-mix(in oklch, var(--primary) 4%, white));
+  background: linear-gradient(180deg, color-mix(in oklch, var(--primary) 9%, var(--card)), color-mix(in oklch, var(--primary) 4%, var(--card)));
   border-color: color-mix(in oklch, var(--primary) 14%, var(--hairline));
 }
 .assistant-message-head {
@@ -12262,8 +12324,8 @@ body {
   align-items: center;
   padding: 3px 8px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--primary) 8%, white);
-  color: color-mix(in oklch, var(--primary) 80%, black);
+  background: color-mix(in oklch, var(--primary) 8%, var(--card));
+  color: color-mix(in oklch, var(--primary) 80%, var(--ink));
   font-size: 10.5px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -12277,7 +12339,7 @@ body {
 .assistant-genui-shell {
   padding: 0;
   border-radius: 12px;
-  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 82%, white), color-mix(in oklch, var(--card) 96%, white));
+  background: linear-gradient(180deg, color-mix(in oklch, var(--surface) 82%, var(--card)), color-mix(in oklch, var(--card) 96%, white));
   border: 1px solid color-mix(in oklch, var(--primary) 10%, var(--hairline));
   overflow: hidden;
 }
@@ -12355,7 +12417,7 @@ body {
   gap: 16px;
   padding: 16px 18px;
   border-bottom: 1px solid color-mix(in oklch, var(--primary) 10%, var(--hairline));
-  background: color-mix(in oklch, var(--surface) 88%, white);
+  background: color-mix(in oklch, var(--surface) 88%, var(--card));
 }
 .assistant-genui-modal-title {
   font-size: 15px;
@@ -12448,7 +12510,7 @@ body {
   margin-top: 10px;
   padding: 10px 12px;
   border-radius: 12px;
-  background: color-mix(in oklch, var(--danger) 7%, white);
+  background: color-mix(in oklch, var(--danger) 7%, var(--card));
   color: var(--danger);
   font-size: 12px;
 }
@@ -12711,17 +12773,17 @@ body {
   border-color: color-mix(in oklch, var(--ink) 8%, transparent);
 }
 .notif-stat-badge.is-warning {
-  background: color-mix(in oklch, var(--warn) 14%, white);
+  background: color-mix(in oklch, var(--warn) 14%, var(--card));
   color: color-mix(in oklch, var(--warn) 70%, var(--ink));
   border-color: color-mix(in oklch, var(--warn) 26%, transparent);
 }
 .notif-stat-badge.is-critical {
-  background: color-mix(in oklch, var(--danger) 14%, white);
+  background: color-mix(in oklch, var(--danger) 14%, var(--card));
   color: color-mix(in oklch, var(--danger) 78%, var(--ink));
   border-color: color-mix(in oklch, var(--danger) 28%, transparent);
 }
 .notif-stat-badge.is-ok {
-  background: color-mix(in oklch, var(--success) 14%, white);
+  background: color-mix(in oklch, var(--success) 14%, var(--card));
   color: color-mix(in oklch, var(--success) 70%, var(--ink));
   border-color: color-mix(in oklch, var(--success) 28%, transparent);
 }
@@ -12735,21 +12797,21 @@ body {
   justify-content: center;
   border-radius: 999px;
   border: 1px solid var(--hairline);
-  background: color-mix(in oklch, var(--surface) 60%, white);
+  background: color-mix(in oklch, var(--surface) 60%, var(--card));
   color: var(--ink-2);
 }
 .notif-stat[data-tone="warning"] .notif-stat-icon {
-  background: color-mix(in oklch, var(--warn) 10%, white);
+  background: color-mix(in oklch, var(--warn) 10%, var(--card));
   color: color-mix(in oklch, var(--warn) 68%, var(--ink));
   border-color: color-mix(in oklch, var(--warn) 22%, transparent);
 }
 .notif-stat[data-tone="critical"] .notif-stat-icon {
-  background: color-mix(in oklch, var(--danger) 10%, white);
+  background: color-mix(in oklch, var(--danger) 10%, var(--card));
   color: color-mix(in oklch, var(--danger) 72%, var(--ink));
   border-color: color-mix(in oklch, var(--danger) 24%, transparent);
 }
 .notif-stat[data-tone="ok"] .notif-stat-icon {
-  background: color-mix(in oklch, var(--success) 10%, white);
+  background: color-mix(in oklch, var(--success) 10%, var(--card));
   color: color-mix(in oklch, var(--success) 66%, var(--ink));
   border-color: color-mix(in oklch, var(--success) 22%, transparent);
 }
@@ -12765,7 +12827,7 @@ body {
   padding: 12px 14px;
   border: 1px solid color-mix(in oklch, var(--danger) 28%, transparent);
   border-radius: var(--radius);
-  background: color-mix(in oklch, var(--danger-weak) 70%, white);
+  background: color-mix(in oklch, var(--danger-weak) 70%, var(--card));
   color: var(--ink);
   font-size: 13px;
   line-height: 1.4;

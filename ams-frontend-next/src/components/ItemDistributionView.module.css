@@ -42,19 +42,19 @@
 }
 
 .trackChip[data-tone="individual"] {
-  background: color-mix(in oklch, var(--tracking-individual) 8%, white);
+  background: color-mix(in oklch, var(--tracking-individual) 8%, var(--card));
   border-color: color-mix(in oklch, var(--tracking-individual) 28%, transparent);
   color: color-mix(in oklch, var(--tracking-individual) 72%, var(--ink));
 }
 
 .trackChip[data-tone="quantity"] {
-  background: color-mix(in oklch, var(--primary) 7%, white);
+  background: color-mix(in oklch, var(--primary) 7%, var(--card));
   border-color: color-mix(in oklch, var(--primary) 22%, transparent);
   color: color-mix(in oklch, var(--primary) 78%, var(--ink));
 }
 
 .trackChip[data-tone="perishable"] {
-  background: color-mix(in oklch, var(--warn) 12%, white);
+  background: color-mix(in oklch, var(--warn) 12%, var(--card));
   border-color: color-mix(in oklch, var(--warn) 28%, transparent);
   color: color-mix(in oklch, var(--warn) 65%, var(--ink));
 }

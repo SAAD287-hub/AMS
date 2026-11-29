@@ -162,7 +162,7 @@ const Icon = ({ d, size = 16 }: { d: ReactNode | string; size?: number }) => (
 function Avatar({ name, tone = 0, size = 32 }: { name: string; tone?: number; size?: number }) {
   const initials = name.split(" ").map(part => part[0]).slice(0, 2).join("").toUpperCase();
   const bg = tone === 0
-    ? "linear-gradient(135deg, color-mix(in oklch, var(--primary) 82%, white), var(--primary))"
+    ? "linear-gradient(135deg, color-mix(in oklch, var(--primary) 82%, var(--card)), var(--primary))"
     : tone === 1
     ? "linear-gradient(135deg, #3b4052, #0e1116)"
     : "linear-gradient(135deg, #8a7b60, #4d442f)";
@@ -891,7 +891,7 @@ export default function DepreciationPage() {
                 <div className="table-card-head">
                   <div className="table-card-head-left">
                     <div className="eyebrow">Schedule</div>
-                    <div className="table-count"><span>{selectedAsset.asset_number}</span><span>{selectedAsset.item_name}</span></div>
+                    <div className="table-head-meta"><span className="mono">{selectedAsset.asset_number}</span><span>{selectedAsset.item_name}</span></div>
                   </div>
                 </div>
                 <div className="h-scroll">

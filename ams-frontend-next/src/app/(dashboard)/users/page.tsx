@@ -78,7 +78,7 @@ function Avatar({
   const seed = (colorSeed || name || "").trim();
   const idx = tone === undefined ? avatarColorIndex(seed) : ((tone % AVATAR_PALETTE.length) + AVATAR_PALETTE.length) % AVATAR_PALETTE.length;
   const c = AVATAR_PALETTE[idx];
-  const bg = `linear-gradient(135deg, color-mix(in oklch, ${c} 82%, white), ${c})`;
+  const bg = `linear-gradient(135deg, color-mix(in oklch, ${c} 82%, var(--card)), ${c})`;
   const href = mediaUrl(avatarUrl);
   return (
     <div className="avatar" style={{ width: size, height: size, background: bg, fontSize: size <= 30 ? 11 : 12 }}>

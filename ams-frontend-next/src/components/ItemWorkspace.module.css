@@ -740,14 +740,14 @@
 
 .detailTrackingPill[data-t="quantity"] {
   border-color: color-mix(in oklch, var(--success) 30%, transparent);
-  background: color-mix(in oklch, var(--success) 12%, white);
-  color: color-mix(in oklch, var(--success) 82%, black);
+  background: color-mix(in oklch, var(--success) 12%, var(--card));
+  color: color-mix(in oklch, var(--success) 82%, var(--ink));
 }
 
 .detailTrackingPill[data-t="perishable"] {
   border-color: color-mix(in oklch, var(--warn) 32%, transparent);
-  background: color-mix(in oklch, var(--warn-weak) 72%, white);
-  color: color-mix(in oklch, var(--warn) 82%, black);
+  background: color-mix(in oklch, var(--warn-weak) 72%, var(--card));
+  color: color-mix(in oklch, var(--warn) 82%, var(--ink));
 }
 
 .detailTrackingDot {

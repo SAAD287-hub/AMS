@@ -1536,7 +1536,7 @@ function ItemLedger({ entry, instances, related }: { entry: StockEntryRecord; in
                 lineExpanded ? (
                   <tr key={`${item.id}-expanded`}>
                     <td colSpan={8}>
-                      <div style={{ padding: "10px 12px 12px", background: "color-mix(in oklch, var(--surface-2) 82%, white)", borderTop: "1px solid var(--hairline)", display: "grid", gap: 8 }}>
+                      <div style={{ padding: "10px 12px 12px", background: "color-mix(in oklch, var(--surface-2) 82%, var(--card))", borderTop: "1px solid var(--hairline)", display: "grid", gap: 8 }}>
                         <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap", alignItems: "baseline" }}>
                           <strong style={{ fontSize: 13 }}>{effectiveInstances(entry, item, related).length ? "Instance trail" : "Quantity and register breakdown"}</strong>
                           <span className="mono muted-note">Click row again to collapse</span>
