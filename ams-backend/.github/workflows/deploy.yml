@@ -46,6 +46,7 @@ jobs:
           AMS_SECURE_SSL_REDIRECT: ${{ secrets.SECURE_SSL_REDIRECT }}
           AMS_SECURE_HSTS_SECONDS: ${{ secrets.SECURE_HSTS_SECONDS }}
           AMS_TRUST_PROXY_HTTPS_HEADER: ${{ secrets.TRUST_PROXY_HTTPS_HEADER }}
+          AMS_REST_FRAMEWORK_NUM_PROXIES: ${{ secrets.REST_FRAMEWORK_NUM_PROXIES }}
           AMS_FRONTEND_URL: ${{ secrets.FRONTEND_URL }}
           AMS_CORS_ALLOWED_ORIGINS: ${{ secrets.CORS_ALLOWED_ORIGINS }}
           AMS_SECRET_KEY: ${{ secrets.SECRET_KEY }}
@@ -106,7 +107,7 @@ jobs:
             "COOKIE_DOMAIN=$env:AMS_COOKIE_DOMAIN",
             "FRONTEND_URL=$frontendUrl"
           )
-          foreach ($setting in @('SECURE_SSL_REDIRECT', 'SECURE_HSTS_SECONDS', 'TRUST_PROXY_HTTPS_HEADER')) {
+          foreach ($setting in @('SECURE_SSL_REDIRECT', 'SECURE_HSTS_SECONDS', 'TRUST_PROXY_HTTPS_HEADER', 'REST_FRAMEWORK_NUM_PROXIES')) {
             $value = [Environment]::GetEnvironmentVariable("AMS_$setting")
             if (-not [string]::IsNullOrWhiteSpace($value)) { $lines += "$setting=$value" }
           }

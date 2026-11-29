@@ -49,3 +49,26 @@ class ExplicitSettingsTests(SimpleTestCase):
         expected = ['http://localhost:3000', 'http://127.0.0.1:3000']
         self.assertEqual(configured['CORS_ALLOWED_ORIGINS'], expected)
         self.assertEqual(configured['CSRF_TRUSTED_ORIGINS'], expected)
+
+    def test_num_proxies_follows_the_trusted_proxy_flag(self):
+        # NUM_PROXIES decides whether DRF trusts X-Forwarded-For when keying
+        # rate limits. Deriving it from TRUST_PROXY_HTTPS_HEADER keeps the two
+        # from drifting into either harmful state: a proxy deployment left at
+        # 0 throttles every user on the proxy's shared IP, and a direct
+        # deployment above 0 lets clients forge the header to dodge the limit.
+        direct = self.load_settings(TRUST_PROXY_HTTPS_HEADER='False')
+        self.assertEqual(direct['REST_FRAMEWORK']['NUM_PROXIES'], 0)
+        self.assertNotIn('SECURE_PROXY_SSL_HEADER', direct)
+
+        proxied = self.load_settings(TRUST_PROXY_HTTPS_HEADER='True')
+        self.assertEqual(proxied['REST_FRAMEWORK']['NUM_PROXIES'], 1)
+        self.assertEqual(
+            proxied['SECURE_PROXY_SSL_HEADER'], ('HTTP_X_FORWARDED_PROTO', 'https')
+        )
+
+    def test_num_proxies_can_be_overridden_for_longer_proxy_chains(self):
+        configured = self.load_settings(
+            TRUST_PROXY_HTTPS_HEADER='True',
+            REST_FRAMEWORK_NUM_PROXIES='2',
+        )
+        self.assertEqual(configured['REST_FRAMEWORK']['NUM_PROXIES'], 2)

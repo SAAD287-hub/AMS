@@ -179,12 +179,21 @@ REST_FRAMEWORK = {
         'avatar_upload': '10/hour',
         'item_search': '60/minute',
     },
-    # Number of trusted reverse-proxy hops in front of Django. DRF's
-    # BaseThrottle.get_ident() reads HTTP_X_FORWARDED_FOR when NUM_PROXIES
-    # is unset, which would let anonymous clients spoof their throttle key
-    # by sending X-Forwarded-For. Default to 0 (Django directly exposed);
-    # override via REST_FRAMEWORK_NUM_PROXIES in .env for real deployments.
-    'NUM_PROXIES': config('REST_FRAMEWORK_NUM_PROXIES', default=0, cast=int),
+    # Trusted reverse-proxy hops in front of Django, which decides how DRF
+    # derives a client's throttle identity. Both wrong values are harmful:
+    # unset/0 behind a proxy keys every request on the proxy's own IP, so one
+    # attacker throttles every user out of logging in, while a non-zero value
+    # with no proxy lets anonymous clients pick their own key by sending
+    # X-Forwarded-For. TRUST_PROXY_HTTPS_HEADER already records whether a
+    # trusted proxy fronts this deployment, so it supplies the default and the
+    # two settings cannot drift into the dangerous combination. Set
+    # REST_FRAMEWORK_NUM_PROXIES only to override the hop count for a chain
+    # longer than one (e.g. CDN in front of nginx).
+    'NUM_PROXIES': config(
+        'REST_FRAMEWORK_NUM_PROXIES',
+        default=1 if config('TRUST_PROXY_HTTPS_HEADER', default=False, cast=bool) else 0,
+        cast=int,
+    ),
 }
 
 
