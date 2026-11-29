@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Inter, Instrument_Serif, JetBrains_Mono } from "next/font/google";
-import "@openuidev/react-ui/components.css";
+// @openuidev/react-ui/components.css is imported by the dashboard layout, not
+// here: only the assistant/Copilot surfaces consume its tokens, and at ~360 KB
+// it was the single largest asset on /login, which renders none of them.
 import "./globals.css";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { TopLoader } from "@/components/TopLoader";

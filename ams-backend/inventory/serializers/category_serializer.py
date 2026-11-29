@@ -30,11 +30,18 @@ class CategorySerializer(serializers.ModelSerializer):
         ]
         read_only_fields = ('created_by',)
 
+    def _delete_blockers(self, obj):
+        # Cache per object: can_delete + delete_blockers are separate fields
+        # and would otherwise each recompute the whole blocker set.
+        if not hasattr(obj, '_cached_delete_blockers'):
+            obj._cached_delete_blockers = get_delete_blockers(obj)
+        return obj._cached_delete_blockers
+
     def get_delete_blockers(self, obj):
-        return get_delete_blockers(obj)
+        return self._delete_blockers(obj)
 
     def get_can_delete(self, obj):
-        return not self.get_delete_blockers(obj)
+        return not self._delete_blockers(obj)
 
     def create(self, validated_data):
         request_user = validated_data.pop('request_user', None)

@@ -6,7 +6,11 @@ from django.db.models import Prefetch
 from ..models.category_model import Category, CategoryRateHistory
 from ..serializers.category_serializer import CategorySerializer
 from ..permissions import CategoryPermission
-from ..services.deletion_policy import DeletionBlocked, delete_with_policy
+from ..services.deletion_policy import (
+    DeletionBlocked,
+    category_blocker_annotations,
+    delete_with_policy,
+)
 
 class CategoryViewSet(viewsets.ModelViewSet):
     """
@@ -19,8 +23,24 @@ class CategoryViewSet(viewsets.ModelViewSet):
     search_fields = ['name', 'code']
 
     def get_queryset(self):
-        # Add select_related to avoid N+1 on parent_category
-        return Category.objects.select_related('parent_category').order_by('name', 'id')
+        return (
+            Category.objects
+            .select_related('parent_category')
+            # rate_history is a nested serializer field, and changed_by_name
+            # reaches through each row's user, so both are fetched up front.
+            .prefetch_related(
+                Prefetch(
+                    'rate_history',
+                    queryset=CategoryRateHistory.objects
+                    .select_related('changed_by')
+                    .order_by('-changed_at'),
+                )
+            )
+            # Resolve can_delete / delete_blockers inside this query instead of
+            # three EXISTS per row.
+            .annotate(**category_blocker_annotations())
+            .order_by('name', 'id')
+        )
 
     def perform_create(self, serializer):
         # Extract notes if provided for the audit trail

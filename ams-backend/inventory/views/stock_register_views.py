@@ -10,7 +10,11 @@ from ..models.stockentry_model import StockEntry, StockEntryItem
 from ..serializers.stock_register_serializer import StockRegisterSerializer
 from ..serializers.stockentry_serializer import StockEntrySerializer
 from ..permissions import StockRegisterPermission
-from ..services.deletion_policy import DeletionBlocked, delete_with_policy
+from ..services.deletion_policy import (
+    DeletionBlocked,
+    delete_with_policy,
+    stock_register_blocker_annotations,
+)
 from notifications.services import notify_stock_register_closed, notify_stock_register_reopened
 
 
@@ -35,6 +39,9 @@ class StockRegisterViewSet(viewsets.ModelViewSet):
             'closed_by',
         ).annotate(
             _last_page_number=Coalesce(Max('source_items__page_number'), 0),
+            # Resolve can_delete / delete_blockers here instead of four EXISTS
+            # per row.
+            **stock_register_blocker_annotations(),
         ).all()
 
         # Scope to accessible locations

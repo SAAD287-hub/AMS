@@ -10,6 +10,10 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { CopilotProvider } from "@/contexts/CopilotContext";
 import { NotificationToastHost } from "@/components/NotificationToastHost";
 import { ToastProvider, ToastBridgeInstaller } from "@/components/Toast";
+// Scoped to the dashboard: the assistant/Copilot surfaces are the only
+// consumers of these tokens, and globals.css reads (never redefines) them, so
+// its two-class overrides keep winning on specificity regardless of load order.
+import "@openuidev/react-ui/components.css";
 
 // Lazy-load the Copilot side panel. It's ~1500 lines, depends on browser
 // APIs (localStorage, window, SpeechRecognition), and is only rendered for

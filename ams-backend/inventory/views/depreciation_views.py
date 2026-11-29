@@ -103,10 +103,16 @@ class FixedAssetRegisterEntryViewSet(viewsets.ModelViewSet):
     def get_queryset(self):
         queryset = FixedAssetRegisterEntry.objects.select_related(
             "item",
+            # category_type / tracking_type / depreciation_rate resolve through
+            # the category's parent, so without this each row re-fetches it.
             "item__category",
+            "item__category__parent_category",
             "instance",
             "batch",
             "asset_class",
+            # asset_class_name serializes DepreciationAssetClass.display_name,
+            # which reads through to its category.
+            "asset_class__category",
             "policy",
             "source_inspection",
             "inspection_item",

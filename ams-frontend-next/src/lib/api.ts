@@ -314,29 +314,81 @@ export class ApiError extends Error {
 
 let refreshInFlight: Promise<boolean> | null = null;
 
-export async function csrfHeaders(): Promise<Record<string, string>> {
+// The CSRF token is cached because fetching it put a full round-trip in front
+// of every create/update/delete. Django only rotates the underlying secret on
+// login (rotate_token in CookieLoginView), so one masked token stays valid for
+// the whole session; it is dropped on login/logout and on a CSRF rejection.
+let cachedCsrfToken: string | null = null;
+let csrfInFlight: Promise<string> | null = null;
+
+export function invalidateCsrfToken(): void {
+  cachedCsrfToken = null;
+  csrfInFlight = null;
+}
+
+async function fetchCsrfToken(): Promise<string> {
   const csrf = await fetch(`${API_BASE}/auth/cookie/csrf/`, { credentials: 'include', cache: 'no-store' });
   if (!csrf.ok) throw new ApiError(csrf.status, 'Unable to initialize request security.');
   const { csrfToken } = await csrf.json();
   if (typeof csrfToken !== 'string' || !csrfToken) throw new Error('Missing CSRF token.');
-  return { 'X-CSRFToken': csrfToken };
+  return csrfToken;
+}
+
+export async function csrfHeaders(): Promise<Record<string, string>> {
+  if (cachedCsrfToken) return { 'X-CSRFToken': cachedCsrfToken };
+  // Share one request when several mutations start at once.
+  if (!csrfInFlight) {
+    csrfInFlight = fetchCsrfToken()
+      .then(token => { cachedCsrfToken = token; return token; })
+      .finally(() => { csrfInFlight = null; });
+  }
+  return { 'X-CSRFToken': await csrfInFlight };
+}
+
+async function isCsrfRejection(res: Response): Promise<boolean> {
+  if (res.status !== 403) return false;
+  try {
+    return /csrf/i.test(await res.clone().text());
+  } catch {
+    return false;
+  }
 }
 
 export async function apiRequest(path: string, options?: RequestInit): Promise<Response> {
-  const headers = new Headers(options?.headers);
   const method = (options?.method ?? 'GET').toUpperCase();
-  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
-    // Fetch a masked token from the API origin so separate frontend/backend
-    // hosts work without exposing the httpOnly authentication cookies.
-    const csrf = await csrfHeaders();
-    headers.set('X-CSRFToken', csrf['X-CSRFToken']);
+  const mutating = !['GET', 'HEAD', 'OPTIONS'].includes(method);
+  const rotatesCsrfSecret =
+    path.startsWith('/auth/cookie/login/') || path.startsWith('/auth/cookie/logout/');
+
+  let sentCachedToken = false;
+  const send = async () => {
+    const headers = new Headers(options?.headers);
+    if (mutating) {
+      // A masked token from the API origin, so separate frontend/backend hosts
+      // work without exposing the httpOnly authentication cookies.
+      sentCachedToken = cachedCsrfToken !== null;
+      const csrf = await csrfHeaders();
+      headers.set('X-CSRFToken', csrf['X-CSRFToken']);
+    }
+    return fetch(`${API_BASE}${path}`, { ...options, credentials: 'include', headers });
+  };
+
+  let res = await send();
+
+  // A token cached from before the secret rotated comes back as a CSRF 403, so
+  // drop it and retry once with a fresh one. Only worth retrying when the token
+  // came from the cache — one just fetched would fail again. This runs before
+  // the rotation reset below, otherwise a token left over from a previous
+  // session would fail the very login that replaces it, with no retry.
+  if (mutating && sentCachedToken && await isCsrfRejection(res)) {
+    invalidateCsrfToken();
+    res = await send();
   }
-  const send = () => fetch(`${API_BASE}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers,
-  });
-  const res = await send();
+
+  // Logging in rotates the CSRF secret, and logging out drops the session the
+  // token is bound to, so the cached token cannot outlive either.
+  if (rotatesCsrfSecret) invalidateCsrfToken();
+
   if (res.status !== 401 || path.startsWith('/auth/cookie/')) return res;
   if (!refreshInFlight) {
     refreshInFlight = apiRequest('/auth/cookie/refresh/', { method: 'POST' })

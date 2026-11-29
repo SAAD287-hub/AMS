@@ -2,7 +2,7 @@ import time
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import OperationalError, transaction
-from django.db.models import ProtectedError
+from django.db.models import Exists, OuterRef, ProtectedError
 
 from inventory.models import (
     Category,
@@ -41,14 +41,82 @@ def _has_related(instance, related_name, to_attr=None):
     return _has(getattr(instance, related_name).all())
 
 
+# ---------------------------------------------------------------------------
+# EXISTS annotations
+#
+# Computing blockers from the instance costs one EXISTS per relation per row,
+# so a list page spends queries proportional to page size times relation count
+# (131 categories cost 922 queries before this). Annotating the same checks as
+# correlated EXISTS subqueries resolves them inside the page query itself, at
+# a fixed cost regardless of page size, and adds no joins so there is no
+# multi-valued join explosion. Relation metadata is read off the model graph
+# rather than hardcoded, so a renamed field surfaces as an error here instead
+# of silently reporting "no blockers".
+#
+# The blocker helpers below read an annotation when the queryset supplied one
+# and otherwise fall back to the per-instance EXISTS, so single-object callers
+# (the delete endpoints) keep working unchanged.
+# ---------------------------------------------------------------------------
+
+ANNOTATION_PREFIX = 'blocker_has_'
+
+
+def _exists_subquery(model, accessor, outer_ref):
+    """Build `Exists(related.filter(<fk>=outer_ref))` for a reverse accessor."""
+    for rel in model._meta.related_objects:
+        if rel.get_accessor_name() == accessor:
+            manager = rel.related_model._default_manager
+            return Exists(manager.filter(**{rel.field.name: outer_ref}))
+    raise ValueError(f"{model.__name__} has no reverse accessor {accessor!r}")
+
+
+def _annotations(model, checks, outer_ref, alias_prefix):
+    """Map alias -> Exists() for every relation named in `checks`."""
+    out = {}
+    for _, accessors, _ in checks:
+        for accessor in accessors:
+            out[f"{alias_prefix}{accessor}"] = _exists_subquery(model, accessor, outer_ref)
+    return out
+
+
+def _flag(instance, accessor, alias_prefix=ANNOTATION_PREFIX, source=None):
+    """True when `accessor` has rows, preferring an EXISTS annotation.
+
+    `source` is the object carrying the annotation when it differs from the
+    object being checked, which is how a location's auto-created store is
+    resolved from an annotation on the parent row.
+    """
+    carrier = instance if source is None else source
+    annotated = getattr(carrier, f"{alias_prefix}{accessor}", None)
+    if annotated is not None:
+        return bool(annotated)
+    return _has(getattr(instance, accessor).all())
+
+
+# (alias group, reverse accessors OR-ed together, message)
+_CATEGORY_CHECKS = (
+    ('subcategories', ('subcategories',), "This category has subcategories."),
+    ('items', ('items',), "This category is linked to inventory items."),
+    (
+        'depreciation_asset_classes',
+        ('depreciation_asset_classes',),
+        "This category is linked to depreciation asset classes.",
+    ),
+)
+
+
+def category_blocker_annotations():
+    """Annotations a Category list queryset should add to avoid per-row EXISTS."""
+    return _annotations(Category, _CATEGORY_CHECKS, OuterRef('pk'), ANNOTATION_PREFIX)
+
+
 def category_delete_blockers(category, *, cascade_subcategories=False):
     blockers = []
-    if not cascade_subcategories and _has(category.subcategories.all()):
-        blockers.append("This category has subcategories.")
-    if _has(category.items.all()):
-        blockers.append("This category is linked to inventory items.")
-    if _has(category.depreciation_asset_classes.all()):
-        blockers.append("This category is linked to depreciation asset classes.")
+    for group, accessors, message in _CATEGORY_CHECKS:
+        if group == 'subcategories' and cascade_subcategories:
+            continue
+        if any(_flag(category, accessor) for accessor in accessors):
+            blockers.append(message)
     return blockers
 
 
@@ -125,58 +193,145 @@ def item_delete_blockers(item):
     return blockers
 
 
-def _direct_location_blockers(location, label="This location"):
+_LOCATION_DIRECT_CHECKS = (
+    ('assigned_users', ('assigned_users',), "{label} is assigned to users."),
+    ('persons', ('persons',), "{label} is linked to people records."),
+    ('inspections', ('inspections',), "{label} is linked to inspections."),
+    (
+        'stock_records',
+        ('stock_records',),
+        "{label} has inventory balance or distribution history.",
+    ),
+    ('stock_registers', ('stock_registers',), "{label} has stock registers."),
+    (
+        'entries',
+        ('outgoing_entries', 'incoming_entries'),
+        "{label} is used in stock entries.",
+    ),
+    (
+        'allocations',
+        ('outgoing_allocations', 'incoming_allocations'),
+        "{label} is used in stock allocations.",
+    ),
+    ('instances', ('instances',), "{label} has item instances."),
+    (
+        'movements',
+        ('outgoing_movements', 'incoming_movements'),
+        "{label} has movement history.",
+    ),
+    (
+        'maintenance',
+        ('maintenance_work_orders', 'maintenance_meter_readings'),
+        "{label} is linked to maintenance records.",
+    ),
+)
+
+# A location's auto-created store is checked too, so its flags are annotated on
+# the parent row through the OneToOne and read back under this second prefix.
+AUTO_STORE_ANNOTATION_PREFIX = 'blocker_store_has_'
+
+
+def location_blocker_annotations():
+    """Annotations a Location list queryset should add to avoid per-row EXISTS."""
+    annotations = _annotations(
+        Location, _LOCATION_DIRECT_CHECKS, OuterRef('pk'), ANNOTATION_PREFIX
+    )
+    annotations[f'{ANNOTATION_PREFIX}child_locations'] = _exists_subquery(
+        Location, 'child_locations', OuterRef('pk')
+    )
+    # Same checks again, correlated to this row's auto_created_store.
+    annotations.update(
+        _annotations(
+            Location,
+            _LOCATION_DIRECT_CHECKS,
+            OuterRef('auto_created_store'),
+            AUTO_STORE_ANNOTATION_PREFIX,
+        )
+    )
+    annotations[f'{AUTO_STORE_ANNOTATION_PREFIX}child_locations'] = _exists_subquery(
+        Location, 'child_locations', OuterRef('auto_created_store')
+    )
+    return annotations
+
+
+def _direct_location_blockers(
+    location, label="This location", *, alias_prefix=ANNOTATION_PREFIX, source=None
+):
     blockers = []
-    if _has(location.assigned_users.all()):
-        blockers.append(f"{label} is assigned to users.")
-    if _has(location.persons.all()):
-        blockers.append(f"{label} is linked to people records.")
-    if _has(location.inspections.all()):
-        blockers.append(f"{label} is linked to inspections.")
-    if _has(location.stock_records.all()):
-        blockers.append(f"{label} has inventory balance or distribution history.")
-    if _has(location.stock_registers.all()):
-        blockers.append(f"{label} has stock registers.")
-    if _has(location.outgoing_entries.all()) or _has(location.incoming_entries.all()):
-        blockers.append(f"{label} is used in stock entries.")
-    if _has(location.outgoing_allocations.all()) or _has(location.incoming_allocations.all()):
-        blockers.append(f"{label} is used in stock allocations.")
-    if _has(location.instances.all()):
-        blockers.append(f"{label} has item instances.")
-    if _has(location.outgoing_movements.all()) or _has(location.incoming_movements.all()):
-        blockers.append(f"{label} has movement history.")
-    if _has(location.maintenance_work_orders.all()) or _has(location.maintenance_meter_readings.all()):
-        blockers.append(f"{label} is linked to maintenance records.")
+    for _, accessors, message in _LOCATION_DIRECT_CHECKS:
+        if any(
+            _flag(location, accessor, alias_prefix=alias_prefix, source=source)
+            for accessor in accessors
+        ):
+            blockers.append(message.format(label=label))
     return blockers
 
 
 def location_delete_blockers(location):
     blockers = []
     auto_store_id = location.auto_created_store_id
-    child_locations = location.child_locations.all()
-    non_auto_children = child_locations.exclude(pk=auto_store_id) if auto_store_id else child_locations
 
-    if _has(non_auto_children):
-        blockers.append("This location has sub-locations.")
+    # "Has sub-locations" ignores the auto-created store, which is reported
+    # separately below. The annotation covers all children, so when it says
+    # there are none we can skip the query; when it says there are some we
+    # still need the exclude to know whether any are real sub-locations.
+    any_children = getattr(location, f'{ANNOTATION_PREFIX}child_locations', None)
+    if any_children is None or any_children:
+        child_locations = location.child_locations.all()
+        non_auto_children = (
+            child_locations.exclude(pk=auto_store_id) if auto_store_id else child_locations
+        )
+        if _has(non_auto_children):
+            blockers.append("This location has sub-locations.")
 
     blockers.extend(_direct_location_blockers(location))
 
     if auto_store_id:
         auto_store = location.auto_created_store
-        store_blockers = _direct_location_blockers(auto_store, label="The auto-created main store")
-        if _has(auto_store.child_locations.all()):
+        store_blockers = _direct_location_blockers(
+            auto_store,
+            label="The auto-created main store",
+            alias_prefix=AUTO_STORE_ANNOTATION_PREFIX,
+            source=location,
+        )
+        if _flag(
+            auto_store,
+            'child_locations',
+            alias_prefix=AUTO_STORE_ANNOTATION_PREFIX,
+            source=location,
+        ):
             store_blockers.append("The auto-created main store has child locations.")
         blockers.extend(store_blockers)
 
     return blockers
 
 
+_STOCK_REGISTER_CHECKS = (
+    (
+        'entry_lines',
+        ('source_items', 'dest_items'),
+        "This stock register is used in stock entry lines.",
+    ),
+    (
+        'inspection_records',
+        ('inspection_items_source', 'inspection_items_central'),
+        "This stock register is used in inspection records.",
+    ),
+)
+
+
+def stock_register_blocker_annotations():
+    """Annotations a StockRegister list queryset should add to avoid per-row EXISTS."""
+    return _annotations(
+        StockRegister, _STOCK_REGISTER_CHECKS, OuterRef('pk'), ANNOTATION_PREFIX
+    )
+
+
 def stock_register_delete_blockers(register):
     blockers = []
-    if _has(register.source_items.all()) or _has(register.dest_items.all()):
-        blockers.append("This stock register is used in stock entry lines.")
-    if _has(register.inspection_items_source.all()) or _has(register.inspection_items_central.all()):
-        blockers.append("This stock register is used in inspection records.")
+    for _, accessors, message in _STOCK_REGISTER_CHECKS:
+        if any(_flag(register, accessor) for accessor in accessors):
+            blockers.append(message)
     return blockers
 
 

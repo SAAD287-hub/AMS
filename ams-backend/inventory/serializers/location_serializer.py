@@ -37,11 +37,18 @@ class LocationSerializer(serializers.ModelSerializer):
     can_delete = serializers.SerializerMethodField()
     delete_blockers = serializers.SerializerMethodField()
 
+    def _delete_blockers(self, obj):
+        # Cache per object: can_delete + delete_blockers are separate fields
+        # and would otherwise each recompute the whole blocker set.
+        if not hasattr(obj, '_cached_delete_blockers'):
+            obj._cached_delete_blockers = get_delete_blockers(obj)
+        return obj._cached_delete_blockers
+
     def get_delete_blockers(self, obj):
-        return get_delete_blockers(obj)
+        return self._delete_blockers(obj)
 
     def get_can_delete(self, obj):
-        return not self.get_delete_blockers(obj)
+        return not self._delete_blockers(obj)
 
     def get_main_store_id(self, obj):
         return obj.auto_created_store_id
@@ -53,11 +60,37 @@ class LocationSerializer(serializers.ModelSerializer):
         return obj.auto_created_store.code if obj.auto_created_store else None
 
     def _get_root_location(self, obj):
+        # root_main_store_id and root_main_store_display both need this, so
+        # resolve it once per object.
+        if not hasattr(obj, '_cached_root_location'):
+            obj._cached_root_location = self._resolve_root_location(obj)
+        return obj._cached_root_location
+
+    def _resolve_root_location(self, obj):
         roots_by_code = self.context.get('root_locations_by_code') or {}
         root_code = (obj.hierarchy_path or obj.code or '').split('/')[0]
         if root_code in roots_by_code:
             return roots_by_code[root_code]
 
+        # hierarchy_path is not guaranteed to begin at a true root — some rows
+        # start mid-tree (e.g. 'DEPT-0001/...' where the only root is
+        # 'UNI-0001'), so the code lookup above misses and every such row used
+        # to walk parent_location through the database. Resolve the chain
+        # through the context id map instead, which costs no extra queries.
+        parent_ids = self.context.get('location_parent_ids')
+        roots_by_id = self.context.get('root_locations_by_id') or {}
+        if parent_ids is not None and obj.pk is not None:
+            current_id = obj.pk
+            seen = set()
+            while current_id is not None and current_id not in seen:
+                seen.add(current_id)
+                parent_id = parent_ids.get(current_id)
+                if parent_id is None:
+                    return roots_by_id.get(current_id)
+                current_id = parent_id
+            return None
+
+        # Serialized without that context (single-object use): walk the ORM.
         current = obj
         while getattr(current, 'parent_location', None) is not None:
             current = current.parent_location

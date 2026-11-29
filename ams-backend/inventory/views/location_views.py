@@ -6,7 +6,11 @@ from rest_framework.response import Response
 from ..models.location_model import Location, LocationTag, LocationType
 from ..serializers.location_serializer import LocationListSerializer, LocationSerializer, LocationTagSerializer
 from ..permissions import LocationPermission
-from ..services.deletion_policy import DeletionBlocked, delete_with_policy
+from ..services.deletion_policy import (
+    DeletionBlocked,
+    delete_with_policy,
+    location_blocker_annotations,
+)
 from user_management.models import UserProfile
 
 
@@ -23,7 +27,12 @@ def _with_location_serializer_relations(queryset):
         'parent_location',
         'created_by',
         'auto_created_store',
-    ).prefetch_related('tags')
+    ).prefetch_related('tags').annotate(
+        # Resolve can_delete / delete_blockers inside this query. A location is
+        # checked across ~14 relations, and again for its auto-created store,
+        # so without this a page costs that many EXISTS per row.
+        **location_blocker_annotations()
+    )
 
 
 class LocationTagViewSet(viewsets.ModelViewSet):
@@ -71,7 +80,16 @@ class LocationViewSet(viewsets.ModelViewSet):
     def get_serializer_context(self):
         context = super().get_serializer_context()
         roots = Location.objects.filter(parent_location__isnull=True).select_related('auto_created_store')
+        roots = list(roots)
         context['root_locations_by_code'] = {root.code: root for root in roots}
+        context['root_locations_by_id'] = {root.pk: root for root in roots}
+        # Lets the serializer resolve a row's root in memory. Needed because
+        # hierarchy_path does not always start at a true root, so the code
+        # lookup above misses and would otherwise walk parent_location row by
+        # row through the database.
+        context['location_parent_ids'] = dict(
+            Location.objects.values_list('pk', 'parent_location_id')
+        )
         return context
 
     def perform_create(self, serializer):
