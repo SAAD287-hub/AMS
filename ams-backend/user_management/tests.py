@@ -381,6 +381,13 @@ class RoleManagementMetadataApiTests(TestCase):
             self._perm('view_roles'),
             self._perm('create_roles'),
             self._perm('assign_permissions_to_roles'),
+            # GroupSerializer._enforce_actor_can_grant blocks granting any
+            # permission the caller does not hold. The tests below create
+            # roles whose module_selections resolve to inventory.view_items,
+            # so the role designer must hold that read permission too.
+            Permission.objects.get(
+                content_type__app_label='inventory', codename='view_items'
+            ),
         )
 
     def _perm(self, codename):
@@ -575,7 +582,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'csit_child_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'csit_child@example.com',
                 'first_name': 'CSIT',
                 'last_name': 'Child',
@@ -600,7 +607,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'mechanical_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'mechanical@example.com',
                 'first_name': 'Mechanical',
                 'last_name': 'User',
@@ -623,7 +630,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'mechanical_view_all_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'mechanical_view_all@example.com',
                 'first_name': 'Mechanical',
                 'last_name': 'ViewAll',
@@ -647,7 +654,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'mechanical_system_admin_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'mechanical_system_admin@example.com',
                 'first_name': 'Mechanical',
                 'last_name': 'SystemAdmin',
@@ -746,7 +753,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'mechanical_from_root',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'root_mechanical@example.com',
                 'first_name': 'Root',
                 'last_name': 'Managed',
@@ -771,7 +778,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'no_location_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'no_location@example.com',
                 'first_name': 'No',
                 'last_name': 'Location',
@@ -791,7 +798,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'root_no_location_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'root_no_location@example.com',
                 'first_name': 'Root',
                 'last_name': 'NoLocation',
@@ -813,7 +820,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'unauthorized_role_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'unauthorized_role@example.com',
                 'first_name': 'Unauthorized',
                 'last_name': 'Role',
@@ -837,7 +844,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'unauthorized_location_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'unauthorized_location@example.com',
                 'first_name': 'Unauthorized',
                 'last_name': 'Location',
@@ -855,6 +862,10 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
         manager = self._make_user_manager('csit_stock_entry_role_manager', self.csit)
         manager.user_permissions.add(self._perm('assign_user_locations'))
         manager.user_permissions.add(self._perm('assign_user_roles'))
+        # The subset check requires the actor to hold any permission being
+        # granted via an assigned group.
+        manager.user_permissions.add(self._inventory_perm('create_stock_entries'))
+        manager.user_permissions.add(self._inventory_perm('view_stock_entries'))
         group = Group.objects.create(name='Stock Entry Manage Role')
         group.permissions.add(self._inventory_perm('create_stock_entries'))
         self.client.force_authenticate(user=manager)
@@ -863,7 +874,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'stock_entry_without_store_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'stock_entry_without_store@example.com',
                 'first_name': 'Stock',
                 'last_name': 'Entry',
@@ -881,6 +892,8 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
         manager = self._make_user_manager('csit_stock_entry_store_manager', self.csit)
         manager.user_permissions.add(self._perm('assign_user_locations'))
         manager.user_permissions.add(self._perm('assign_user_roles'))
+        manager.user_permissions.add(self._inventory_perm('create_stock_entries'))
+        manager.user_permissions.add(self._inventory_perm('view_stock_entries'))
         group = Group.objects.create(name='Stock Entry Manage With Store')
         group.permissions.add(self._inventory_perm('create_stock_entries'))
         self.client.force_authenticate(user=manager)
@@ -889,7 +902,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'stock_entry_with_store_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'stock_entry_with_store@example.com',
                 'first_name': 'Stock',
                 'last_name': 'Entry',
@@ -952,6 +965,10 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
         resp = self.client.patch(
             f'/api/users/management/{target.id}/',
             {
+                # Admins have to re-authenticate with their own password
+                # before they can reset another user's password; the helper
+                # creates managers with password='pw'.
+                'current_password': 'pw',
                 'password': 'NewStrongPass123!',
             },
             format='json',
@@ -971,7 +988,7 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             '/api/users/management/',
             {
                 'username': 'created_privileged_user',
-                'password': 'pw',
+                'password': 'AmsTestPass!9',
                 'email': 'created_privileged@example.com',
                 'first_name': 'Created',
                 'last_name': 'Privileged',

@@ -12,13 +12,18 @@ class AccountBoundaryTests(TestCase):
         self.client = APIClient()
         self.client.force_authenticate(self.user)
 
-    def test_current_user_can_edit_name_but_cannot_promote_themselves(self):
-        response = self.client.patch('/auth/users/me/', {
-            'first_name': 'Allowed', 'is_superuser': True, 'is_staff': True,
+    def test_djoser_users_me_is_read_only(self):
+        # PATCH / PUT / DELETE on /auth/users/me/ used to allow users to
+        # rewrite their own username, email, and name fields in parallel
+        # to /api/users/management/, bypassing the SELF_EDIT_ALLOWED_FIELDS
+        # whitelist. DjoserSelfOnly now refuses every unsafe method, so
+        # profile edits have to flow through /api/users/management/.
+        patch_resp = self.client.patch('/auth/users/me/', {
+            'first_name': 'Changed',
         }, format='json')
-        self.assertEqual(response.status_code, 200)
+        self.assertEqual(patch_resp.status_code, 403)
         current = self.client.get('/auth/users/me/').data
-        self.assertEqual(current['first_name'], 'Allowed')
+        self.assertNotEqual(current['first_name'], 'Changed')
         self.assertFalse(current['is_superuser'])
         self.assertFalse(current['is_staff'])
 

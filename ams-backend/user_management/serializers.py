@@ -1,13 +1,74 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User, Permission, Group
+from django.contrib.auth.password_validation import validate_password as django_validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from .models import RoleMetadata, UserProfile
 from .services.capability_service import (
     apply_module_selections,
     compute_capabilities_for_user,
     compute_inspection_stages_for_group,
+    resolve_selections_to_codenames,
 )
 from ams.permissions_manifest import MODULES, INSPECTION_STAGE_PERMS
 from inventory.models.location_model import Location
+
+
+# Avatar upload safety limits. Enforced in UserManagementSerializer.validate_avatar.
+_AVATAR_MAX_BYTES = 2 * 1024 * 1024  # 2 MiB
+_AVATAR_ALLOWED_CONTENT_TYPES = frozenset({'image/jpeg', 'image/png', 'image/webp'})
+_AVATAR_ALLOWED_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png', '.webp'})
+
+
+def _blacklist_user_refresh_tokens(user) -> None:
+    """Blacklist every outstanding refresh token for the user.
+
+    Invoked after a password change so that previously issued sessions
+    (including any leaked refresh cookie) cannot survive the reset.
+    """
+    try:
+        from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+        from rest_framework_simplejwt.tokens import RefreshToken
+        from rest_framework_simplejwt.exceptions import TokenError
+    except Exception:  # pragma: no cover - app always installed in this project
+        return
+    for outstanding in OutstandingToken.objects.filter(user=user):
+        try:
+            RefreshToken(outstanding.token).blacklist()
+        except TokenError:
+            continue
+
+
+def _actor_permission_codenames(actor) -> set[str]:
+    """All permission codenames (app_label.codename) the actor currently holds."""
+    if actor is None or not getattr(actor, 'is_authenticated', False):
+        return set()
+    if actor.is_superuser:
+        return set()  # unused — callers short-circuit on is_superuser.
+    return set(actor.get_all_permissions())
+
+
+def _group_permission_codenames(groups) -> set[str]:
+    """Union of app_label.codename for every Permission reachable through `groups`."""
+    out: set[str] = set()
+    for group in groups or []:
+        for perm in group.permissions.select_related('content_type').all():
+            out.add(f"{perm.content_type.app_label}.{perm.codename}")
+    return out
+
+
+def _permissions_to_codenames(perms) -> set[str]:
+    out: set[str] = set()
+    for perm in perms or []:
+        out.add(f"{perm.content_type.app_label}.{perm.codename}")
+    return out
+
+
+def _run_django_password_validators(password: str, user=None) -> None:
+    """Translate django password-validator errors into DRF ValidationError."""
+    try:
+        django_validate_password(password, user=user)
+    except DjangoValidationError as exc:
+        raise serializers.ValidationError({'password': list(exc.messages)})
 
 class UserSerializer(serializers.ModelSerializer):
     permissions = serializers.SerializerMethodField()
@@ -208,6 +269,85 @@ class UserManagementSerializer(serializers.ModelSerializer):
             )
         return locations
 
+    def validate_avatar(self, avatar):
+        """Enforce size and content-type limits on avatar uploads.
+
+        Pillow's ImageField.to_internal_value() only checks that the bytes
+        decode as a known image; without this a user can upload a 50 MiB
+        PNG or a decompression bomb with correct magic bytes.
+        """
+        if avatar in (None, ''):
+            return avatar
+        # String URLs are not uploads; let the view strip them elsewhere.
+        if isinstance(avatar, str):
+            return avatar
+
+        size = getattr(avatar, 'size', None)
+        if size is not None and size > _AVATAR_MAX_BYTES:
+            raise serializers.ValidationError(
+                f"Avatar image must be at most {_AVATAR_MAX_BYTES // (1024*1024)} MiB."
+            )
+        content_type = getattr(avatar, 'content_type', None)
+        if content_type and content_type not in _AVATAR_ALLOWED_CONTENT_TYPES:
+            raise serializers.ValidationError(
+                "Only JPEG, PNG, or WebP avatars are allowed."
+            )
+        name = getattr(avatar, 'name', '') or ''
+        lower = name.lower()
+        if lower and not any(lower.endswith(ext) for ext in _AVATAR_ALLOWED_EXTENSIONS):
+            raise serializers.ValidationError(
+                "Avatar filename must end in .jpg, .jpeg, .png, or .webp."
+            )
+        return avatar
+
+    def _validate_assignable_permission_scope(self, groups, user_permissions, field_labels):
+        """Refuse to grant a Permission the caller does not hold.
+
+        Prevents an admin with `assign_user_roles` from handing out roles or
+        direct permissions that exceed their own privileges. Superusers are
+        unaffected. The check compares the UNION of all permissions reachable
+        through `groups` plus the direct `user_permissions` set against the
+        caller's own effective permission set.
+        """
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if actor is None or not actor.is_authenticated:
+            return
+        if actor.is_superuser:
+            return
+
+        held = _actor_permission_codenames(actor)
+        incoming = _group_permission_codenames(groups) | _permissions_to_codenames(user_permissions)
+        extra = incoming - held
+        if not extra:
+            return
+        raise serializers.ValidationError({
+            field_labels['groups']: (
+                "You cannot grant permissions you do not hold: "
+                + ", ".join(sorted(extra))
+            ),
+        })
+
+    def _validate_target_not_more_privileged(self, instance):
+        """Non-superuser admins may not write to superusers or staff.
+
+        Previously a scoped admin could rewrite a superuser's password / email
+        / groups as long as the superuser happened to be visible through the
+        admin's location scope.
+        """
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if instance is None or actor is None or not actor.is_authenticated:
+            return
+        if actor.is_superuser:
+            return
+        if instance.pk == actor.pk:
+            return
+        if instance.is_superuser or instance.is_staff:
+            raise serializers.ValidationError({
+                'detail': "You do not have permission to modify this account.",
+            })
+
     def create(self, validated_data):
         profile_data = validated_data.pop('profile', {})
         user_permissions = validated_data.pop('user_permissions', [])
@@ -231,6 +371,27 @@ class UserManagementSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'user_permissions_list': "You do not have permission to assign direct permissions to users.",
             })
+
+        # Refuse to grant Permissions the caller doesn't hold (prevents an
+        # admin with assign_user_roles from handing out roles that exceed
+        # their own privileges).
+        self._validate_assignable_permission_scope(
+            groups,
+            user_permissions,
+            field_labels={'groups': 'groups'},
+        )
+
+        # Enforce AUTH_PASSWORD_VALIDATORS on admin-created users.
+        if password is not None:
+            _run_django_password_validators(
+                password,
+                user=User(
+                    username=validated_data.get('username', ''),
+                    email=validated_data.get('email', ''),
+                    first_name=validated_data.get('first_name', ''),
+                    last_name=validated_data.get('last_name', ''),
+                ),
+            )
 
         self._validate_stock_entry_creator_store_assignment(
             groups,
@@ -309,6 +470,11 @@ class UserManagementSerializer(serializers.ModelSerializer):
         )
         editing_own_account = password_change_for_self
 
+        # Refuse to let a non-superuser admin edit a superuser/staff account.
+        # Without this, any admin whose location scope happens to include a
+        # superuser could reset that superuser's password / email.
+        self._validate_target_not_more_privileged(instance)
+
         self._validate_django_privilege_flags(validated_data, instance)
 
         if editing_own_account and profile_data.get('is_active') is False:
@@ -320,6 +486,20 @@ class UserManagementSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'current_password': "Enter your current password to change your password.",
             })
+
+        # For any non-self password change, require the admin to re-enter
+        # their OWN password. Blocks silent password rewrites by a
+        # compromised admin session.
+        if password is not None and not password_change_for_self:
+            actor = getattr(request, 'user', None) if request else None
+            if actor is None or not actor.is_authenticated or not actor.check_password(current_password):
+                raise serializers.ValidationError({
+                    'current_password': "Enter your current password to reset another user's password.",
+                })
+
+        # Run AUTH_PASSWORD_VALIDATORS on any password write (self or admin).
+        if password is not None:
+            _run_django_password_validators(password, user=instance)
 
         if editing_self and 'assigned_locations' in profile_data:
             incoming_ids = {loc.pk for loc in profile_data['assigned_locations']}
@@ -383,6 +563,42 @@ class UserManagementSerializer(serializers.ModelSerializer):
                 'user_permissions_list': "You do not have permission to assign direct permissions to users.",
             })
 
+        # Block editing one's own employee_id even for admins: EMP-#### is an
+        # operational identifier and users should not be able to change their
+        # own without broader admin review.
+        if (
+            instance.pk == getattr(getattr(request, 'user', None), 'pk', None)
+            and 'employee_id' in profile_data
+            and profile_data['employee_id']
+            and profile_data['employee_id'] != instance.profile.employee_id
+            and not getattr(request.user, 'is_superuser', False)
+        ):
+            raise serializers.ValidationError({
+                'employee_id': (
+                    "You cannot change your own employee ID. "
+                    "Ask an administrator."
+                ),
+            })
+
+        # Refuse to grant Permissions the caller doesn't hold on UPDATE too
+        # (the same gap existed on create — mirrored here).
+        if 'groups' in validated_data or 'user_permissions' in validated_data:
+            effective_groups = (
+                validated_data.get('groups')
+                if 'groups' in validated_data
+                else list(instance.groups.all())
+            )
+            effective_user_perms = (
+                validated_data.get('user_permissions')
+                if 'user_permissions' in validated_data
+                else list(instance.user_permissions.select_related('content_type'))
+            )
+            self._validate_assignable_permission_scope(
+                effective_groups,
+                effective_user_perms,
+                field_labels={'groups': 'groups'},
+            )
+
         final_groups = (
             validated_data['groups']
             if 'groups' in validated_data
@@ -413,6 +629,10 @@ class UserManagementSerializer(serializers.ModelSerializer):
         instance.is_staff = validated_data.get('is_staff', instance.is_staff)
         if password is not None:
             instance.set_password(password)
+            # Invalidate every outstanding refresh token for this user so a
+            # leaked session cannot survive the reset. (SimpleJWT access
+            # cookies are stateless and will expire on their own lifetime.)
+            _blacklist_user_refresh_tokens(instance)
 
         if 'user_permissions' in validated_data:
             instance.user_permissions.set(validated_data['user_permissions'])
@@ -613,9 +833,41 @@ class GroupSerializer(serializers.ModelSerializer):
 
         return raw, inspection_stages
 
+    def _enforce_actor_can_grant(self, module_selections, inspection_stages, permissions):
+        """Refuse to let a non-superuser grant permissions they do not hold.
+
+        Covers BOTH the module_selections path (resolved to codenames via the
+        manifest) and the raw `permissions` IDs escape hatch. Without this
+        check a role designer with just `create_roles` + `assign_permissions_to_roles`
+        could mint a role that includes permissions they themselves lack and
+        then self-assign it — a classic vertical privilege escalation.
+        """
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if actor is None or not actor.is_authenticated or actor.is_superuser:
+            return
+
+        incoming: set[str] = set()
+        if module_selections is not None:
+            incoming |= set(resolve_selections_to_codenames(module_selections, inspection_stages))
+        if permissions is not None and permissions is not serializers.empty:
+            for perm in permissions or []:
+                incoming.add(f"{perm.content_type.app_label}.{perm.codename}")
+
+        held = set(actor.get_all_permissions())
+        extra = incoming - held
+        if extra:
+            raise serializers.ValidationError({
+                'permissions': (
+                    "You cannot grant permissions you do not hold: "
+                    + ", ".join(sorted(extra))
+                ),
+            })
+
     def create(self, validated_data):
         module_selections, inspection_stages = self._pop_module_selections()
         permissions = validated_data.pop('permissions', None)
+        self._enforce_actor_can_grant(module_selections, inspection_stages, permissions)
         group = Group.objects.create(name=validated_data['name'])
 
         request = self.context.get('request')
@@ -636,6 +888,7 @@ class GroupSerializer(serializers.ModelSerializer):
     def update(self, instance, validated_data):
         module_selections, inspection_stages = self._pop_module_selections()
         permissions = validated_data.pop('permissions', serializers.empty)
+        self._enforce_actor_can_grant(module_selections, inspection_stages, permissions)
         RoleMetadata.objects.get_or_create(group=instance)
         if 'name' in validated_data:
             instance.name = validated_data['name']

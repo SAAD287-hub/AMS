@@ -1,3 +1,5 @@
+import logging
+
 from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.models import User, update_last_login
@@ -6,16 +8,37 @@ from rest_framework.authentication import SessionAuthentication
 from rest_framework import status
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
-from rest_framework.throttling import AnonRateThrottle
+from rest_framework.throttling import AnonRateThrottle, SimpleRateThrottle
 from rest_framework.views import APIView
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
+log = logging.getLogger(__name__)
+
 
 class LoginRateThrottle(AnonRateThrottle):
     """Login attempts per IP to limit brute-force. Rate from DEFAULT_THROTTLE_RATES['login']."""
     scope = 'login'
+
+
+class LoginUsernameRateThrottle(SimpleRateThrottle):
+    """Per-username throttle on login. Catches distributed-IP brute-force
+    targeting a single account where the IP-only throttle does not help.
+
+    Keys on the normalized submitted username. Non-string / empty bodies
+    skip the throttle (the view returns 400 anyway).
+    """
+    scope = 'login_username'
+
+    def get_cache_key(self, request, view):
+        username = request.data.get('username') if hasattr(request, 'data') else None
+        if not isinstance(username, str) or not username.strip():
+            return None
+        return self.cache_format % {
+            'scope': self.scope,
+            'ident': username.strip().lower(),
+        }
 
 ACCESS_COOKIE = 'ams_access'
 REFRESH_COOKIE = 'ams_refresh'
@@ -58,6 +81,24 @@ def _set_token_cookies(response, access_token: str, refresh_token: str | None = 
         )
 
 
+def _blacklist_outstanding_refresh_tokens(user) -> None:
+    """Blacklist every outstanding refresh token for the user.
+
+    Safe to call even when there are none. Used on login and on password
+    change to invalidate previously leaked sessions.
+    """
+    try:
+        from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
+    except Exception:  # pragma: no cover - app always installed in this project
+        return
+    for outstanding in OutstandingToken.objects.filter(user=user):
+        try:
+            RefreshToken(outstanding.token).blacklist()
+        except TokenError:
+            # Already blacklisted / expired; nothing to do.
+            continue
+
+
 class CookieLoginView(APIView):
     """
     POST /auth/cookie/login/
@@ -67,7 +108,7 @@ class CookieLoginView(APIView):
     """
     permission_classes = [AllowAny]
     authentication_classes = []
-    throttle_classes = [LoginRateThrottle]
+    throttle_classes = [LoginRateThrottle, LoginUsernameRateThrottle]
 
     def post(self, request):
         SessionAuthentication().enforce_csrf(request)
@@ -82,17 +123,31 @@ class CookieLoginView(APIView):
 
         user = authenticate(request, username=username, password=password)
         if user is None:
-            inactive_user = User.objects.filter(username=username, is_active=False).first()
-            if inactive_user is not None and inactive_user.check_password(password):
-                return Response(
-                    {'detail': 'Account disabled.'},
-                    status=status.HTTP_403_FORBIDDEN,
-                )
-
+            # Uniform response for every failure path (wrong password, no such
+            # user, inactive account). The previous code returned 403 'Account
+            # disabled.' when the submitted password matched a disabled user's
+            # hash, which doubled as a user-enumeration oracle. We log the
+            # disabled-login attempt server-side instead.
+            if username:
+                try:
+                    inactive = User.objects.filter(username=username, is_active=False).first()
+                    if inactive is not None:
+                        log.info(
+                            'login attempt against disabled account username=%r',
+                            username,
+                        )
+                except Exception:  # pragma: no cover - logging must never break login
+                    pass
             return Response(
                 {'detail': 'Invalid credentials.'},
                 status=status.HTTP_401_UNAUTHORIZED,
             )
+
+        # Revoke any refresh tokens issued to this user before this login so a
+        # stolen ams_refresh cookie cannot survive a fresh login from the
+        # legitimate user. Access cookies are stateless and will expire on
+        # their own ACCESS_TOKEN_LIFETIME.
+        _blacklist_outstanding_refresh_tokens(user)
 
         rotate_token(request)
         update_last_login(None, user)
@@ -123,11 +178,45 @@ class CookieRefreshView(APIView):
                 status=status.HTTP_401_UNAUTHORIZED,
             )
 
+        # Validate and extract user_id BEFORE the rotate+blacklist step below
+        # (TokenRefreshSerializer with BLACKLIST_AFTER_ROTATION blacklists the
+        # incoming refresh, so re-reading the user id after serializer.is_valid()
+        # would raise TokenError even for a legitimately valid request).
+        try:
+            user_id = RefreshToken(raw_refresh).get('user_id')
+        except (TokenError, InvalidToken) as exc:
+            log.info('refresh rejected: %s', exc)
+            return Response(
+                {'detail': 'Invalid or expired session.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
+
+        # Re-check account activity: SimpleJWT only validates the signature
+        # and lifetime, so without this an admin-disabled user would keep
+        # receiving fresh access tokens until the refresh itself expired.
+        if user_id is not None:
+            db_user = User.objects.select_related('profile').filter(pk=user_id).first()
+            profile_active = getattr(getattr(db_user, 'profile', None), 'is_active', True)
+            if db_user is None or not db_user.is_active or not profile_active:
+                log.info('refresh rejected: disabled user_id=%s', user_id)
+                return Response(
+                    {'detail': 'Invalid or expired session.'},
+                    status=status.HTTP_401_UNAUTHORIZED,
+                )
+
         try:
             serializer = TokenRefreshSerializer(data={'refresh': raw_refresh})
             serializer.is_valid(raise_exception=True)
         except (TokenError, InvalidToken) as exc:
-            return Response({'detail': str(exc)}, status=status.HTTP_401_UNAUTHORIZED)
+            # Do not leak SimpleJWT's distinguishable exception strings
+            # ("Token is invalid or expired", "Token is blacklisted", ...)
+            # — they would let an attacker who grabbed a refresh cookie probe
+            # its status. Return a single opaque message; log the detail.
+            log.info('refresh rejected: %s', exc)
+            return Response(
+                {'detail': 'Invalid or expired session.'},
+                status=status.HTTP_401_UNAUTHORIZED,
+            )
 
         access = serializer.validated_data['access']
         refresh = serializer.validated_data.get('refresh')

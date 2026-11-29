@@ -114,7 +114,12 @@ export function friendlyMessage(raw: string): string {
     lower.includes("user account is disabled") ||
     lower.includes("user is inactive")
   ) {
-    return "This account is disabled. Please contact an administrator.";
+    // Collapse the disabled-account signal into the generic
+    // wrong-credentials message so the login form cannot be used as a
+    // user-enumeration oracle. If the backend ever leaks the specific
+    // reason (e.g. through an out-of-band error path), the frontend
+    // still won't show it.
+    return "The username or password is incorrect. Please try again.";
   }
   if (
     lower.includes("token not valid") ||

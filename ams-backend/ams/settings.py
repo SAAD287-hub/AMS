@@ -170,11 +170,21 @@ REST_FRAMEWORK = {
         'anon': '20/minute',
         'user': '200/minute',
         'login': '5/minute',
+        # Per-username throttle on login: defends against distributed IPs
+        # brute-forcing a single account (IP-only throttle at 5/min is
+        # insufficient if attackers rotate source IPs).
+        'login_username': '10/minute',
         'register': '3/hour',
         'password_change': '5/minute',
         'avatar_upload': '10/hour',
         'item_search': '60/minute',
     },
+    # Number of trusted reverse-proxy hops in front of Django. DRF's
+    # BaseThrottle.get_ident() reads HTTP_X_FORWARDED_FOR when NUM_PROXIES
+    # is unset, which would let anonymous clients spoof their throttle key
+    # by sending X-Forwarded-For. Default to 0 (Django directly exposed);
+    # override via REST_FRAMEWORK_NUM_PROXIES in .env for real deployments.
+    'NUM_PROXIES': config('REST_FRAMEWORK_NUM_PROXIES', default=0, cast=int),
 }
 
 
@@ -233,12 +243,26 @@ DJOSER = {
         'user': 'user_management.serializers.UserSerializer',
         'current_user': 'user_management.serializers.UserSerializer',
     },
+    # Only the self-view endpoints are exposed through Djoser (GET /auth/users/me/
+    # and GET /auth/users/<self-id>/). DjoserSelfOnly limits reads to the caller
+    # and refuses every unsafe method, so Djoser's user mutation path cannot be
+    # used to change username/email/password or escalate privileges in parallel
+    # to /api/users/management/. Every other Djoser action is explicitly disabled.
     'PERMISSIONS': {
         'user_create': ['ams.permissions.DjoserUserCreateDisabled'],
+        'user_delete': ['ams.permissions.DjoserUserCreateDisabled'],
         'user': ['ams.permissions.DjoserSelfOnly'],
         'user_list': ['ams.permissions.DjoserSelfOnly'],
-        'user_delete': ['ams.permissions.DjoserUserCreateDisabled'],
-        'token_create': ['rest_framework.permissions.AllowAny'],
+        'set_password': ['ams.permissions.DjoserUserCreateDisabled'],
+        'set_username': ['ams.permissions.DjoserUserCreateDisabled'],
+        'password_reset': ['ams.permissions.DjoserUserCreateDisabled'],
+        'password_reset_confirm': ['ams.permissions.DjoserUserCreateDisabled'],
+        'username_reset': ['ams.permissions.DjoserUserCreateDisabled'],
+        'username_reset_confirm': ['ams.permissions.DjoserUserCreateDisabled'],
+        'activation': ['ams.permissions.DjoserUserCreateDisabled'],
+        'resend_activation': ['ams.permissions.DjoserUserCreateDisabled'],
+        'token_create': ['ams.permissions.DjoserUserCreateDisabled'],
+        'token_destroy': ['ams.permissions.DjoserUserCreateDisabled'],
     },
 }
 

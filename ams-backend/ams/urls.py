@@ -31,9 +31,11 @@ urlpatterns = [
     path('auth/cookie/logout/', CookieLogoutView.as_view(), name='cookie-logout'),
     path('auth/capabilities/', capabilities_view, name='auth-capabilities'),
     path('auth/voice-permit/', VoicePermitView.as_view(), name='voice-permit'),
-    # Djoser endpoints (user management, /auth/users/me/, etc.)
+    # Djoser endpoints (only /auth/users/me/ for identity bootstrap; every
+    # write action is locked via DJOSER['PERMISSIONS'] in settings.py).
+    # We DO NOT mount djoser.urls.jwt: /auth/jwt/create/ would be a parallel,
+    # less-rate-limited, CSRF-exempt login path. Clients use /auth/cookie/login/.
     path('auth/', include('djoser.urls')),
-    path('auth/', include('djoser.urls.jwt')),
     
     # App endpoints
     path('api/users/', include('user_management.urls')),

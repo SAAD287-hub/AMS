@@ -62,7 +62,12 @@ class CookieRefreshRotationTests(TestCase):
 
 
 class CookieLoginAccountStatusTests(TestCase):
-    def test_disabled_user_with_correct_password_gets_account_disabled_message(self):
+    def test_disabled_user_with_correct_password_gets_uniform_invalid_credentials(self):
+        # Previously CookieLoginView returned HTTP 403 "Account disabled."
+        # when the submitted password matched a disabled user's hash. That
+        # doubled as a user-enumeration oracle (attackers could tell valid
+        # credentials from "disabled but still exists"). The response is now
+        # the same 401 "Invalid credentials." as every other failure path.
         User.objects.create_user(
             username='disabled_login_user',
             password='CorrectPass123!',
@@ -76,8 +81,8 @@ class CookieLoginAccountStatusTests(TestCase):
             format='json',
         )
 
-        self.assertEqual(resp.status_code, 403)
-        self.assertEqual(resp.data['detail'], 'Account disabled.')
+        self.assertEqual(resp.status_code, 401)
+        self.assertEqual(resp.data.get('detail'), 'Invalid credentials.')
 
     def test_disabled_user_with_wrong_password_still_gets_invalid_credentials(self):
         User.objects.create_user(

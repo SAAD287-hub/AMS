@@ -2,12 +2,21 @@ from rest_framework import permissions
 
 
 class DjoserSelfOnly(permissions.BasePermission):
-    """Account settings only; scoped administration lives under /api/users/."""
+    """Read-only self view through Djoser (GET /auth/users/me/, /auth/users/<self>/).
+
+    Every mutation path (PATCH/PUT/DELETE/POST) is blocked here so the Djoser
+    UserViewSet cannot be used to change username/email/password or escalate
+    privileges in parallel to the scoped /api/users/management/ admin flow.
+    """
 
     def has_permission(self, request, view):
+        if request.method not in permissions.SAFE_METHODS:
+            return False
         return bool(request.user.is_authenticated and view.action != 'list')
 
     def has_object_permission(self, request, view, obj):
+        if request.method not in permissions.SAFE_METHODS:
+            return False
         return obj.pk == request.user.pk
 
 
