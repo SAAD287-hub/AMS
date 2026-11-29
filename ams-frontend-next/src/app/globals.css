@@ -691,6 +691,19 @@ summary:focus-visible {
   letter-spacing: 0;
   padding: 2px 7px;
 }
+/* Muted variant for the "no data" case so a zero-location row reads as
+   "nothing here yet" instead of visually competing with real counts. */
+.chip-loc-empty {
+  background: transparent;
+  color: var(--muted);
+  border-color: var(--hairline);
+  border-style: dashed;
+}
+[data-theme="dark"] .chip-loc-empty {
+  background: transparent;
+  color: var(--muted);
+  border-color: color-mix(in oklch, var(--muted) 35%, transparent);
+}
 .chip-tracking,
 .chip-location-type {
   font-weight: 650;
@@ -786,10 +799,13 @@ summary:focus-visible {
   max-width: 100%;
 }
 .pill-success { background: var(--success-weak); color: var(--success); }
+/* pill-neutral had the same red styling as pill-danger — clearly a regression
+   since the name promises a neutral/muted tone. Use the standard neutral
+   tokens so "Inactive", "Historical", "Cancelled", etc. render as gray. */
 .pill-neutral {
-  background: var(--danger-weak);
-  color: var(--danger);
-  border: 1px solid color-mix(in oklch, var(--danger) 25%, transparent);
+  background: var(--surface-2);
+  color: var(--muted);
+  border: 1px solid var(--hairline);
   padding: 2px 8px;
 }
 .pill-danger { background: var(--danger-weak); color: var(--danger); }

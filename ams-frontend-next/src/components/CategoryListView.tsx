@@ -783,7 +783,7 @@ export function CategoryListView({ variant, parentId }: CategoryListViewProps) {
         ? `1 ${noun}`
         : pageStart === 1 && pageEnd === totalCategories
           ? `All ${totalCategories} ${nounPlural}`
-          : `Showing ${pageStart}–${pageEnd} of ${totalCategories} ${nounPlural}`;
+          : `Showing ${pageStart} to ${pageEnd} of ${totalCategories} ${nounPlural}`;
 
   return (
     <div data-density={density}>

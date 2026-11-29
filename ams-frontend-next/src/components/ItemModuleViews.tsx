@@ -1859,15 +1859,15 @@ export function ItemListView() {
             >
               <thead>
                 <tr>
-                  <th style={{ width: "28%", textAlign: "left" }}>Item</th>
-                  <th style={{ width: "10%", textAlign: "center" }}>Tracking</th>
-                  <th style={{ width: "8%",  textAlign: "center" }}>Total</th>
-                  <th style={{ width: "8%",  textAlign: "center" }}>Available</th>
-                  <th style={{ width: "8%",  textAlign: "center" }}>In Transit</th>
-                  <th style={{ width: "9%",  textAlign: "center" }}>Locations</th>
-                  <th style={{ width: "11%", textAlign: "center" }}>Status</th>
-                  <th style={{ width: "12%", textAlign: "center" }}>Updated</th>
-                  <th style={{ width: "6%", textAlign: "center", overflow: "hidden" }}>Actions</th>
+                  <th style={{ width: "24%", textAlign: "left" }}>Item</th>
+                  <th style={{ width: "11%", textAlign: "center" }}>Tracking</th>
+                  <th style={{ width: "7%",  textAlign: "center" }}>Total</th>
+                  <th style={{ width: "7%",  textAlign: "center" }}>Available</th>
+                  <th style={{ width: "7%",  textAlign: "center" }}>In Transit</th>
+                  <th style={{ width: "12%", textAlign: "center" }}>Locations</th>
+                  <th style={{ width: "13%", textAlign: "center" }}>Status</th>
+                  <th style={{ width: "11%", textAlign: "center" }}>Updated</th>
+                  <th style={{ width: "8%", textAlign: "center", overflow: "hidden" }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1967,7 +1967,13 @@ const ItemListTableRow = memo(function ItemListTableRow({
       </td>
       <td className={`mono ${workspaceStyles.itemsListNumberCell}`}>{formatQuantity(item.available_quantity)}</td>
       <td className={`mono ${workspaceStyles.itemsListNumberCell}`}>{formatQuantity(item.in_transit_quantity)}</td>
-      <td className={workspaceStyles.itemsListLocationCell}><span className="chip chip-loc">{standaloneLocationCount} {standaloneLocationCount === 1 ? "location" : "locations"}</span></td>
+      <td className={workspaceStyles.itemsListLocationCell}>
+        {standaloneLocationCount === 0 ? (
+          <span className="muted-note" title="Not stocked at any location">—</span>
+        ) : (
+          <span className="chip chip-loc">{standaloneLocationCount} {standaloneLocationCount === 1 ? "location" : "locations"}</span>
+        )}
+      </td>
       <td className={workspaceStyles.itemsListStatusCell}>
         <StatusPill
           tone={totalQuantity <= 0 ? "danger" : isLowStock(item) ? "warning" : "success"}

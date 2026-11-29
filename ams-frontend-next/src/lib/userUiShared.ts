@@ -8,7 +8,10 @@ export function formatListSummary(
   if (total === 0) return `No ${nounPlural}`;
   if (total === 1) return `1 ${nounSingular}`;
   if (pageStart === 1 && pageEnd === total) return `All ${total} ${nounPlural}`;
-  return `Showing ${pageStart}–${pageEnd} of ${total} ${nounPlural}`;
+  // Use the word "to" instead of an en-dash so the summary doesn't visually
+  // compress to "16-26 of 26" in mono/uppercase renders, which reads like a
+  // single number (16) followed by a stray "of 26".
+  return `Showing ${pageStart} to ${pageEnd} of ${total} ${nounPlural}`;
 }
 
 export interface User {

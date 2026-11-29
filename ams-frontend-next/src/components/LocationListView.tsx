@@ -893,7 +893,7 @@ export function LocationListView({ variant, parentId }: LocationListViewProps) {
         ? `1 ${noun}`
         : pageStart === 1 && pageEnd === totalLocations
           ? `All ${totalLocations} ${nounPlural}`
-          : `Showing ${pageStart}–${pageEnd} of ${totalLocations} ${nounPlural}`;
+          : `Showing ${pageStart} to ${pageEnd} of ${totalLocations} ${nounPlural}`;
 
   return (
     <div data-density={density}>

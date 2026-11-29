@@ -694,7 +694,7 @@ export default function MaintenancePage() {
               </table>
             </div>
             <ListPagination
-              summary={activeCount === 0 ? `No ${currentLabel}` : activeCount === 1 ? `1 ${currentLabel}` : pageStart === 1 && pageEnd === activeCount ? `All ${activeCount} ${currentLabel}` : `Showing ${pageStart}–${pageEnd} of ${activeCount} ${currentLabel}`}
+              summary={activeCount === 0 ? `No ${currentLabel}` : activeCount === 1 ? `1 ${currentLabel}` : pageStart === 1 && pageEnd === activeCount ? `All ${activeCount} ${currentLabel}` : `Showing ${pageStart} to ${pageEnd} of ${activeCount} ${currentLabel}`}
               page={page}
               totalPages={totalPages}
               onPrev={() => setPage(current => Math.max(1, current - 1))}
@@ -755,7 +755,7 @@ export default function MaintenancePage() {
               </table>
             </div>
             <ListPagination
-              summary={activeCount === 0 ? `No ${currentLabel}` : activeCount === 1 ? `1 ${currentLabel}` : pageStart === 1 && pageEnd === activeCount ? `All ${activeCount} ${currentLabel}` : `Showing ${pageStart}–${pageEnd} of ${activeCount} ${currentLabel}`}
+              summary={activeCount === 0 ? `No ${currentLabel}` : activeCount === 1 ? `1 ${currentLabel}` : pageStart === 1 && pageEnd === activeCount ? `All ${activeCount} ${currentLabel}` : `Showing ${pageStart} to ${pageEnd} of ${activeCount} ${currentLabel}`}
               page={page}
               totalPages={totalPages}
               onPrev={() => setPage(current => Math.max(1, current - 1))}
@@ -808,7 +808,7 @@ export default function MaintenancePage() {
               </table>
             </div>
             <ListPagination
-              summary={activeCount === 0 ? `No ${currentLabel}` : activeCount === 1 ? `1 ${currentLabel}` : pageStart === 1 && pageEnd === activeCount ? `All ${activeCount} ${currentLabel}` : `Showing ${pageStart}–${pageEnd} of ${activeCount} ${currentLabel}`}
+              summary={activeCount === 0 ? `No ${currentLabel}` : activeCount === 1 ? `1 ${currentLabel}` : pageStart === 1 && pageEnd === activeCount ? `All ${activeCount} ${currentLabel}` : `Showing ${pageStart} to ${pageEnd} of ${activeCount} ${currentLabel}`}
               page={page}
               totalPages={totalPages}
               onPrev={() => setPage(current => Math.max(1, current - 1))}

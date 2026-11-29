@@ -447,32 +447,26 @@
   font-weight: 500;
 }
 
-/* Center-align chip/pill cells (tracking, locations, status) */
+/* Center-align chip/pill cells (tracking, locations, status). The column
+   widths are set as percentages in the table (9-11%), so pills are kept
+   compact and allowed to size to their content — a fixed min-width was
+   causing them to overflow narrow columns on smaller viewports. */
 .itemsListTrackingCell,
 .itemsListLocationCell,
 .itemsListStatusCell {
   text-align: center !important;
+  padding-left: 8px;
+  padding-right: 8px;
 }
 .itemsListTrackingCell :global(.chip),
 .itemsListLocationCell :global(.chip-loc),
 .itemsListStatusCell :global(.pill) {
   display: inline-flex;
   justify-content: center;
+  align-items: center;
+  min-height: 22px;
+  max-width: 100%;
 }
-
-.itemsListLocationCell :global(.chip-loc) {
-  justify-content: center;
-}
-.itemsListStatusCell :global(.group-cell) {
-  flex-wrap: nowrap;
-  justify-content: center;
-  gap: 6px;
-}
-
-.itemsListLocationCell :global(.chip-loc) {
-  justify-content: center;
-}
-
 .itemsListStatusCell :global(.group-cell) {
   flex-wrap: nowrap;
   justify-content: center;
