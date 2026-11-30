@@ -71,10 +71,14 @@ def _exists_subquery(model, accessor, outer_ref):
 
 
 def _annotations(model, checks, outer_ref, alias_prefix):
-    """Map alias -> Exists() for every relation named in `checks`."""
+    """Map alias -> Exists() for every relation named in `checks`.
+
+    Indexes rather than unpacks, because the location checks carry an extra
+    `releasable` element the category and stock-register ones do not.
+    """
     out = {}
-    for _, accessors, _ in checks:
-        for accessor in accessors:
+    for check in checks:
+        for accessor in check[1]:
             out[f"{alias_prefix}{accessor}"] = _exists_subquery(model, accessor, outer_ref)
     return out
 
@@ -193,36 +197,57 @@ def item_delete_blockers(item):
     return blockers
 
 
+# (group, reverse accessors OR-ed together, message, releasable)
+#
+# `releasable` says whether a cascading delete may ignore this blocker. It is
+# NOT a judgement call — it mirrors the on_delete the schema already declares:
+#
+#   releasable=True   the FK is CASCADE (stock_records, stock_registers) or
+#                     SET_NULL (movements), or the link is a plain m2m row
+#                     (assigned_users, persons). Deleting the location
+#                     resolves these without touching anything else.
+#   releasable=False  the FK is PROTECT. The database refuses the delete
+#                     regardless of what this function returns, so the check
+#                     stays in order to answer with a readable reason instead
+#                     of a raw ProtectedError.
+#
+# A cascading delete can therefore drop a location tree and its empty
+# registers, but never anything carrying transactional history.
 _LOCATION_DIRECT_CHECKS = (
-    ('assigned_users', ('assigned_users',), "{label} is assigned to users."),
-    ('persons', ('persons',), "{label} is linked to people records."),
-    ('inspections', ('inspections',), "{label} is linked to inspections."),
+    ('assigned_users', ('assigned_users',), "{label} is assigned to users.", True),
+    ('persons', ('persons',), "{label} is linked to people records.", True),
+    ('inspections', ('inspections',), "{label} is linked to inspections.", False),
     (
         'stock_records',
         ('stock_records',),
         "{label} has inventory balance or distribution history.",
+        True,
     ),
-    ('stock_registers', ('stock_registers',), "{label} has stock registers."),
+    ('stock_registers', ('stock_registers',), "{label} has stock registers.", True),
     (
         'entries',
         ('outgoing_entries', 'incoming_entries'),
         "{label} is used in stock entries.",
+        False,
     ),
     (
         'allocations',
         ('outgoing_allocations', 'incoming_allocations'),
         "{label} is used in stock allocations.",
+        False,
     ),
-    ('instances', ('instances',), "{label} has item instances."),
+    ('instances', ('instances',), "{label} has item instances.", False),
     (
         'movements',
         ('outgoing_movements', 'incoming_movements'),
         "{label} has movement history.",
+        True,
     ),
     (
         'maintenance',
         ('maintenance_work_orders', 'maintenance_meter_readings'),
         "{label} is linked to maintenance records.",
+        False,
     ),
 )
 
@@ -255,10 +280,17 @@ def location_blocker_annotations():
 
 
 def _direct_location_blockers(
-    location, label="This location", *, alias_prefix=ANNOTATION_PREFIX, source=None
+    location,
+    label="This location",
+    *,
+    alias_prefix=ANNOTATION_PREFIX,
+    source=None,
+    cascade=False,
 ):
     blockers = []
-    for _, accessors, message in _LOCATION_DIRECT_CHECKS:
+    for _, accessors, message, releasable in _LOCATION_DIRECT_CHECKS:
+        if cascade and releasable:
+            continue
         if any(
             _flag(location, accessor, alias_prefix=alias_prefix, source=source)
             for accessor in accessors
@@ -267,7 +299,16 @@ def _direct_location_blockers(
     return blockers
 
 
-def location_delete_blockers(location):
+def location_delete_blockers(location, *, cascade=False):
+    """Reasons this location cannot be deleted.
+
+    With cascade=True the caller accepts that the location's sub-tree, its
+    stock records and its (empty) stock registers go with it — those are
+    CASCADE in the schema. Everything carrying transactional history is
+    PROTECT and still blocks, so a cascading delete cannot destroy an audit
+    trail: a register that has stock-entry lines or inspection records
+    refuses to be deleted at the database level too.
+    """
     blockers = []
     auto_store_id = location.auto_created_store_id
 
@@ -275,16 +316,17 @@ def location_delete_blockers(location):
     # separately below. The annotation covers all children, so when it says
     # there are none we can skip the query; when it says there are some we
     # still need the exclude to know whether any are real sub-locations.
-    any_children = getattr(location, f'{ANNOTATION_PREFIX}child_locations', None)
-    if any_children is None or any_children:
-        child_locations = location.child_locations.all()
-        non_auto_children = (
-            child_locations.exclude(pk=auto_store_id) if auto_store_id else child_locations
-        )
-        if _has(non_auto_children):
-            blockers.append("This location has sub-locations.")
+    if not cascade:
+        any_children = getattr(location, f'{ANNOTATION_PREFIX}child_locations', None)
+        if any_children is None or any_children:
+            child_locations = location.child_locations.all()
+            non_auto_children = (
+                child_locations.exclude(pk=auto_store_id) if auto_store_id else child_locations
+            )
+            if _has(non_auto_children):
+                blockers.append("This location has sub-locations.")
 
-    blockers.extend(_direct_location_blockers(location))
+    blockers.extend(_direct_location_blockers(location, cascade=cascade))
 
     if auto_store_id:
         auto_store = location.auto_created_store
@@ -293,8 +335,9 @@ def location_delete_blockers(location):
             label="The auto-created main store",
             alias_prefix=AUTO_STORE_ANNOTATION_PREFIX,
             source=location,
+            cascade=cascade,
         )
-        if _flag(
+        if not cascade and _flag(
             auto_store,
             'child_locations',
             alias_prefix=AUTO_STORE_ANNOTATION_PREFIX,
@@ -303,7 +346,37 @@ def location_delete_blockers(location):
             store_blockers.append("The auto-created main store has child locations.")
         blockers.extend(store_blockers)
 
+    # A cascading delete reaches the whole sub-tree, so every descendant must
+    # also be free of protected history — otherwise the database aborts the
+    # delete partway and the caller gets a bare ProtectedError.
+    if cascade:
+        for descendant in _descendant_locations(location):
+            blockers.extend(
+                _direct_location_blockers(
+                    descendant,
+                    label=f"Sub-location '{descendant.name}'",
+                    cascade=True,
+                )
+            )
+
     return blockers
+
+
+def _descendant_locations(location):
+    """Every location beneath `location`, breadth-first, without recursion."""
+    seen = {location.pk}
+    frontier = [location.pk]
+    out = []
+    while frontier:
+        children = list(
+            Location.objects.filter(parent_location_id__in=frontier).exclude(pk__in=seen)
+        )
+        if not children:
+            break
+        out.extend(children)
+        seen.update(child.pk for child in children)
+        frontier = [child.pk for child in children]
+    return out
 
 
 _STOCK_REGISTER_CHECKS = (
@@ -348,13 +421,13 @@ def stock_entry_delete_blockers(entry):
     return blockers
 
 
-def get_delete_blockers(instance, *, cascade_subcategories=False):
+def get_delete_blockers(instance, *, cascade_subcategories=False, cascade_locations=False):
     if isinstance(instance, Category):
         return category_delete_blockers(instance, cascade_subcategories=cascade_subcategories)
     if isinstance(instance, Item):
         return item_delete_blockers(instance)
     if isinstance(instance, Location):
-        return location_delete_blockers(instance)
+        return location_delete_blockers(instance, cascade=cascade_locations)
     if isinstance(instance, StockRegister):
         return stock_register_delete_blockers(instance)
     if isinstance(instance, StockEntry):
@@ -366,8 +439,12 @@ def can_delete(instance):
     return not get_delete_blockers(instance)
 
 
-def delete_with_policy(instance, *, cascade_subcategories=False):
-    blockers = get_delete_blockers(instance, cascade_subcategories=cascade_subcategories)
+def delete_with_policy(instance, *, cascade_subcategories=False, cascade_locations=False):
+    blockers = get_delete_blockers(
+        instance,
+        cascade_subcategories=cascade_subcategories,
+        cascade_locations=cascade_locations,
+    )
     if blockers:
         raise DeletionBlocked(blockers)
 

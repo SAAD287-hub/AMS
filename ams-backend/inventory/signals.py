@@ -120,20 +120,24 @@ def auto_create_store_for_standalone(sender, instance, created, **kwargs):
 
             logger.info(f"[SIGNAL] Auto-created hierarchical store {store_name} (parent: {store_parent.name}) for standalone {instance.name}")
 
-            # For every non-root standalone (i.e. a department), seed the three
-            # default stock registers on its main store. Central Store (root)
-            # is left alone — admins can create central registers by hand.
-            if not is_root:
-                _bootstrap_default_registers(store, instance)
+            # Seed the three default stock registers on every auto-created main
+            # store, the root's Central Store included: the Central Store stage
+            # of an inspection *requires* a central register, so leaving the root
+            # empty dead-ends the workflow for anyone without permission to
+            # create registers by hand.
+            _bootstrap_default_registers(store, instance)
 
 
-def _bootstrap_default_registers(store, department):
-    """Seed CSR / DSR / FFR for a department's main store.
+def _bootstrap_default_registers(store, owner):
+    """Seed CSR / DSR / FFR for an auto-created main store.
+
+    ``owner`` is the standalone location the store belongs to — a department,
+    or the root for the Central Store.
 
     Idempotent: (store, register_type) is checked before create so re-runs and
     the data-migration backfill never collide. ``register_number`` falls under
-    the ``(register_number, store)`` unique_together — we key it on the
-    department code so each department gets a self-descriptive number.
+    the ``(register_number, store)`` unique_together — we key it on the owner's
+    code so each store gets a self-descriptive number.
     """
     from .models.stock_register_model import StockRegister
 
@@ -143,15 +147,15 @@ def _bootstrap_default_registers(store, department):
         StockRegister.objects.create(
             store=store,
             register_type=code,
-            register_number=f"{code}-{department.code}-0001",
+            register_number=f"{code}-{owner.code}-0001",
             is_active=True,
-            created_by=getattr(department, 'created_by', None),
+            created_by=getattr(owner, 'created_by', None),
         )
     logger.info(
-        "[SIGNAL] Ensured default stock registers (%s) for store %s of department %s",
+        "[SIGNAL] Ensured default stock registers (%s) for store %s of %s",
         ", ".join(StockRegister.DEFAULT_REGISTER_CODES),
         store.name,
-        department.name,
+        owner.name,
     )
 
 def _record_movement_history(instance, entry):
@@ -728,7 +732,7 @@ def auto_generate_stock_from_inspection(sender, instance, created, **kwargs):
             remarks=f"Generated from Inspection Certificate: {instance.contract_no}",
             purpose=f"Initial stock receipt for Contract/Invoice: {instance.contract_no}",
             inspection_certificate=instance,
-            created_by=instance.finance_reviewed_by or instance.initiated_by
+            created_by=instance.completed_by or instance.finance_reviewed_by or instance.initiated_by
         )
 
         items_to_move = []

@@ -12,7 +12,13 @@ from __future__ import annotations
 
 from django.contrib.auth.models import Group, Permission
 
-from ams.permissions_manifest import MODULES, READ_PERMS, INSPECTION_STAGE_PERMS
+from ams.permissions_manifest import (
+    CENTRAL_INSPECTION_STAGE_KEYS,
+    INSPECTION_STAGE_PERMS,
+    MODULES,
+    READ_PERMS,
+    UNIVERSITY_WIDE_INSPECTION_PERM,
+)
 
 
 def resolve_selections_to_codenames(
@@ -45,6 +51,11 @@ def resolve_selections_to_codenames(
         for stage_key in inspection_stages:
             if stage_key in INSPECTION_STAGE_PERMS:
                 wanted.add(INSPECTION_STAGE_PERMS[stage_key])
+            if stage_key in CENTRAL_INSPECTION_STAGE_KEYS:
+                # A central office acts on every department's inspections, so
+                # it must be able to see them. Without this the role is scoped
+                # to its own department and its work queue shows up empty.
+                wanted.add(UNIVERSITY_WIDE_INSPECTION_PERM)
             if stage_key == "fill_central_register":
                 wanted.update(MODULES["items"]["manage"]["perms"])
                 for dep in MODULES["items"]["manage"]["reads"]:
@@ -55,6 +66,15 @@ def resolve_selections_to_codenames(
                 for dep in MODULES["depreciation"]["manage"]["reads"]:
                     if dep in READ_PERMS:
                         wanted.update(READ_PERMS[dep])
+
+    # Any role that ends up holding a central stage -- whether picked as a
+    # 'manage' stage or carried in by the 'full' tier -- acts for every
+    # department and must see their inspections. Checked on the resolved set,
+    # not added to the 'full' tier's perms list: that list also drives the
+    # module-level readback, and existing 'full' roles would be misreported.
+    central_perms = {INSPECTION_STAGE_PERMS[key] for key in CENTRAL_INSPECTION_STAGE_KEYS}
+    if wanted & central_perms:
+        wanted.add(UNIVERSITY_WIDE_INSPECTION_PERM)
 
     return wanted
 

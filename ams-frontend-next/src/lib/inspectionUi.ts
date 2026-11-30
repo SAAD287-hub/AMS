@@ -7,6 +7,7 @@ export type InspectionStage =
   | "STOCK_DETAILS"
   | "CENTRAL_REGISTER"
   | "FINANCE_REVIEW"
+  | "SIGNED_CERTIFICATE"
   | "COMPLETED"
   | "REJECTED";
 
@@ -44,11 +45,52 @@ export interface InspectionItemRecord {
   capitalization_date?: string | null;
 }
 
+export type InspectionDocumentType = "SUPPORTING" | "SIGNED_CERTIFICATE";
+
 export interface InspectionDocumentRecord {
   id: number;
   file: string;
   label: string;
+  doc_type?: InspectionDocumentType;
+  uploaded_by_name?: string | null;
   uploaded_at: string;
+}
+
+export const SIGNED_CERTIFICATE_LABEL = "Signed Inspection Certificate";
+
+type SignedCertificateSource = {
+  documents?: InspectionDocumentRecord[] | null;
+  finance_reviewed_at?: string | null;
+};
+
+/** Every signed certificate on file, newest first (including superseded ones). */
+export function getSignedCertificates(inspection: SignedCertificateSource): InspectionDocumentRecord[] {
+  return (inspection.documents ?? [])
+    .filter(document => document.doc_type === "SIGNED_CERTIFICATE")
+    .sort((a, b) => b.uploaded_at.localeCompare(a.uploaded_at));
+}
+
+/**
+ * A copy counts only if it was signed after the current finance approval.
+ * If the inspection went back to finance and was re-approved, the figures may
+ * have changed, so an earlier signature no longer covers them. Mirrors the
+ * backend `complete` gate.
+ */
+export function isCurrentSignedCertificate(
+  document: InspectionDocumentRecord,
+  inspection: SignedCertificateSource,
+): boolean {
+  if (document.doc_type !== "SIGNED_CERTIFICATE") return false;
+  const approvedAt = inspection.finance_reviewed_at;
+  return !approvedAt || new Date(document.uploaded_at).getTime() >= new Date(approvedAt).getTime();
+}
+
+export function getCurrentSignedCertificates(inspection: SignedCertificateSource): InspectionDocumentRecord[] {
+  return getSignedCertificates(inspection).filter(document => isCurrentSignedCertificate(document, inspection));
+}
+
+export function hasSignedCertificate(inspection: SignedCertificateSource): boolean {
+  return getCurrentSignedCertificates(inspection).length > 0;
 }
 
 export interface InspectionStockEntryRecord {
@@ -96,6 +138,11 @@ export interface InspectionRecord {
   finance_reviewed_by_name: string | null;
   finance_reviewed_at: string | null;
   finance_check_date: string | null;
+  completed_by?: number | null;
+  completed_by_name?: string | null;
+  completed_at?: string | null;
+  /** Server-computed: the current user initiated it, entered stock details, or is an admin. */
+  can_act_signed_certificate?: boolean;
   revision_requested_by: number | null;
   revision_requested_by_name: string | null;
   revision_requested_at: string | null;
@@ -193,8 +240,9 @@ type InspectionRegisterKind = "stock" | "central";
 export const INSPECTION_STAGE_LABELS: Record<InspectionStage, string> = {
   DRAFT: "Draft",
   STOCK_DETAILS: "Stock Details",
-  CENTRAL_REGISTER: "Central Register",
+  CENTRAL_REGISTER: "Central Store",
   FINANCE_REVIEW: "Finance Review",
+  SIGNED_CERTIFICATE: "Signed Certificate",
   COMPLETED: "Completed",
   REJECTED: "Rejected",
 };
@@ -204,6 +252,7 @@ export const INSPECTION_STAGE_PILL: Record<InspectionStage, string> = {
   STOCK_DETAILS: "pill-info",
   CENTRAL_REGISTER: "pill-warning",
   FINANCE_REVIEW: "pill-accent",
+  SIGNED_CERTIFICATE: "pill-warning",
   COMPLETED: "pill-success",
   REJECTED: "pill-danger",
 };
@@ -219,6 +268,7 @@ const DEPARTMENTAL_WORKFLOW: Array<Exclude<InspectionStage, "REJECTED">> = [
   "STOCK_DETAILS",
   "CENTRAL_REGISTER",
   "FINANCE_REVIEW",
+  "SIGNED_CERTIFICATE",
   "COMPLETED",
 ];
 
@@ -226,6 +276,7 @@ const ROOT_WORKFLOW: Array<Exclude<InspectionStage, "REJECTED">> = [
   "DRAFT",
   "CENTRAL_REGISTER",
   "FINANCE_REVIEW",
+  "SIGNED_CERTIFICATE",
   "COMPLETED",
 ];
 
@@ -241,7 +292,7 @@ export function requiresDepartmentalStockStage(
 
 export function getCreateInspectionSubmitLabel(departmentHierarchyLevel: number | null | undefined) {
   return departmentHierarchyLevel === 0
-    ? "Submit to Central Register"
+    ? "Submit to Central Store"
     : "Submit to Stock Details";
 }
 
@@ -270,6 +321,7 @@ export function getInspectionStageDisplayLabel(
 export function getInspectionPreviousStage(
   inspection: Pick<InspectionRecord, "stage" | "department_hierarchy_level">,
 ): InspectionStage | null {
+  if (inspection.stage === "SIGNED_CERTIFICATE") return "FINANCE_REVIEW";
   if (inspection.stage === "FINANCE_REVIEW") return "CENTRAL_REGISTER";
   if (inspection.stage === "CENTRAL_REGISTER") {
     return requiresDepartmentalStockStage(inspection) ? "STOCK_DETAILS" : "DRAFT";
@@ -318,7 +370,12 @@ export function getInspectionActiveRevisionRequest(
 }
 
 export function getInspectionWorkflowSteps(
-  inspection: Pick<
+  inspection: {
+    documents?: InspectionDocumentRecord[] | null;
+    completed_by?: number | null;
+    completed_by_name?: string | null;
+    completed_at?: string | null;
+  } & Pick<
     InspectionRecord,
     | "department_hierarchy_level"
     | "stage"
@@ -371,15 +428,18 @@ export function getInspectionStageEditorLabel(stage: InspectionStage) {
   if (stage === "STOCK_DETAILS") return "Fill stock details";
   if (stage === "CENTRAL_REGISTER") return "Fill central register";
   if (stage === "FINANCE_REVIEW") return "Review finance";
+  if (stage === "SIGNED_CERTIFICATE") return "Upload signed certificate";
   return null;
 }
 
 export function canResumeInspectionEditor(
-  inspection: Pick<InspectionRecord, "stage">,
+  inspection: Pick<InspectionRecord, "stage"> & { can_act_signed_certificate?: boolean },
   canManage: boolean,
   hasStage: (stage: string) => boolean,
 ) {
   if (inspection.stage === "DRAFT") return hasStage("initiate_inspection") || canManage;
+  // Stage 5 is owned by a person, not a role: decided server-side.
+  if (inspection.stage === "SIGNED_CERTIFICATE") return Boolean(inspection.can_act_signed_certificate);
   if (!canManage) return false;
   if (inspection.stage === "STOCK_DETAILS") return hasStage("fill_stock_details");
   if (inspection.stage === "CENTRAL_REGISTER") return hasStage("fill_central_register");
@@ -393,7 +453,8 @@ export function getInspectionStageTransitionPath(
   if (inspection.stage === "DRAFT") return "initiate";
   if (inspection.stage === "STOCK_DETAILS") return "submit_to_central_register";
   if (inspection.stage === "CENTRAL_REGISTER") return "submit_to_finance_review";
-  if (inspection.stage === "FINANCE_REVIEW") return "complete";
+  if (inspection.stage === "FINANCE_REVIEW") return "submit_to_signed_certificate";
+  if (inspection.stage === "SIGNED_CERTIFICATE") return "complete";
   return null;
 }
 
@@ -411,7 +472,7 @@ export function getInspectionWorkflowContract(
   inspection: Pick<
     InspectionRecord,
     "id" | "stage" | "status" | "department_hierarchy_level"
-  >,
+  > & { can_act_signed_certificate?: boolean },
   options: {
     canManage: boolean;
     hasStage: (stage: string) => boolean;
@@ -444,6 +505,11 @@ export function getInspectionWorkflowContract(
     blockedReason = `Inspection workflow is busy with ${options.busyAction}.`;
   } else if (!transition || !nextStage) {
     blockedReason = "No workflow transition is available from the current stage.";
+  } else if (inspection.stage === "SIGNED_CERTIFICATE") {
+    if (!inspection.can_act_signed_certificate) {
+      blockedReason =
+        "Only the person who initiated this inspection or entered its stock details, or an admin, can complete the Signed Certificate stage.";
+    }
   } else if (!options.canManage && inspection.stage !== "DRAFT") {
     blockedReason = "You need inspections:manage capability to advance this inspection stage.";
   } else if (requiredInspectionStage && !hasRequiredStageCapability) {
@@ -487,7 +553,10 @@ export function getInspectionStageGuidance(inspection: InspectionRecord) {
     return "Link accepted items to the system item catalog and capture central register references, page numbers, and tracking details.";
   }
   if (inspection.stage === "FINANCE_REVIEW") {
-    return "Finance validates the recorded stock and register trail before the certificate is completed.";
+    return "Finance validates the recorded stock and register trail before approving the certificate.";
+  }
+  if (inspection.stage === "SIGNED_CERTIFICATE") {
+    return "The person who initiated this inspection or entered its stock details uploads the signed Inspection Certificate to complete it.";
   }
   if (inspection.stage === "COMPLETED") {
     return "This certificate is complete. The record is now part of the downstream stock flow.";
@@ -626,8 +695,13 @@ function getWorkflowActor(name: string | null | undefined, id: number | null | u
 }
 
 function getInspectionWorkflowOwnerLabel(
-  inspection: Pick<
+  inspection: {
+    documents?: InspectionDocumentRecord[] | null;
+    completed_by?: number | null;
+    completed_by_name?: string | null;
+  } & Pick<
     InspectionRecord,
+    | "stage"
     | "initiated_by_name"
     | "initiated_by"
     | "stock_filled_by"
@@ -659,12 +733,25 @@ function getInspectionWorkflowOwnerLabel(
       ?? (state === "current" ? "Finance review in progress" : "Finance review pending");
   }
 
-  return getWorkflowActor(inspection.finance_reviewed_by_name, inspection.finance_reviewed_by)
-    ?? (state === "current" ? "Pending finalization" : "Pending finalization");
+  if (step === "SIGNED_CERTIFICATE") {
+    const latest = getCurrentSignedCertificates(inspection)[0];
+    if (latest?.uploaded_by_name) return latest.uploaded_by_name;
+    if (state === "current") return latest ? "Ready to complete" : "Awaiting signed certificate";
+    if (state === "complete") {
+      // Completed before the signed-certificate step existed.
+      return getWorkflowActor(inspection.completed_by_name, inspection.completed_by) ?? "Not required";
+    }
+    return "Signed certificate pending";
+  }
+
+  return getWorkflowActor(inspection.completed_by_name, inspection.completed_by) ?? "Pending finalization";
 }
 
 function getInspectionWorkflowActivityAt(
-  inspection: Pick<
+  inspection: {
+    documents?: InspectionDocumentRecord[] | null;
+    completed_at?: string | null;
+  } & Pick<
     InspectionRecord,
     | "created_at"
     | "updated_at"
@@ -680,7 +767,11 @@ function getInspectionWorkflowActivityAt(
   if (step === "STOCK_DETAILS") return inspection.stock_filled_at;
   if (step === "CENTRAL_REGISTER") return inspection.central_store_filled_at ?? (state === "current" ? inspection.updated_at : null);
   if (step === "FINANCE_REVIEW") return inspection.finance_reviewed_at ?? (state === "current" ? inspection.updated_at : null);
-  return inspection.finance_reviewed_at ?? inspection.updated_at;
+  if (step === "SIGNED_CERTIFICATE") {
+    return getCurrentSignedCertificates(inspection)[0]?.uploaded_at
+      ?? (state === "current" ? inspection.updated_at : state === "complete" ? inspection.completed_at ?? null : null);
+  }
+  return inspection.completed_at ?? inspection.updated_at;
 }
 
 function getAuditActor(name: string | null | undefined, id?: number | null) {
@@ -690,7 +781,12 @@ function getAuditActor(name: string | null | undefined, id?: number | null) {
 }
 
 export function getInspectionAuditEntries(
-  inspection: Pick<
+  inspection: {
+    documents?: InspectionDocumentRecord[] | null;
+    completed_by?: number | null;
+    completed_by_name?: string | null;
+    completed_at?: string | null;
+  } & Pick<
     InspectionRecord,
     | "stage"
     | "status"
@@ -742,7 +838,7 @@ export function getInspectionAuditEntries(
 
   entries.push({
     key: "central_register",
-    label: "Central Register",
+    label: "Central Store",
     actor: getAuditActor(inspection.central_store_filled_by_name, inspection.central_store_filled_by),
     when: inspection.central_store_filled_at,
     note: "Central register mapping",
@@ -758,6 +854,23 @@ export function getInspectionAuditEntries(
       ? `Finance check date ${formatInspectionDate(inspection.finance_check_date)}`
       : "Awaiting finance confirmation",
     tone: inspection.finance_reviewed_at ? "default" : "pending",
+  });
+
+  const latestSigned = getCurrentSignedCertificates(inspection)[0];
+  entries.push({
+    key: "signed_certificate",
+    label: "Signed Certificate",
+    actor: getAuditActor(
+      inspection.completed_by_name ?? latestSigned?.uploaded_by_name,
+      inspection.completed_by,
+    ),
+    when: inspection.completed_at ?? latestSigned?.uploaded_at ?? null,
+    note: latestSigned
+      ? "Signed Inspection Certificate on file"
+      : inspection.stage === "COMPLETED"
+        ? "Completed before the signed-certificate step"
+        : "Awaiting signed Inspection Certificate",
+    tone: inspection.completed_at ? "default" : "pending",
   });
 
   if (inspection.stage === "REJECTED") {

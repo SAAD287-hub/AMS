@@ -38,7 +38,7 @@ interface PermissionDetail {
 const INSPECTION_STAGE_LABELS: Record<string, string> = {
   initiate_inspection: "Stage 1 - Initiate",
   fill_stock_details: "Stage 2 - Stock Details",
-  fill_central_register: "Stage 3 - Central Register",
+  fill_central_register: "Stage 3 - Central Store (University-wide)",
   review_finance: "Stage 4 - Finance Review (University-wide)",
 };
 
@@ -424,7 +424,7 @@ function RoleModal({
     () => {
       const sources = getDependencySources(selections, dependencies);
       if (selections.inspections === "manage" && inspectionStages.includes("fill_central_register")) {
-        sources.items = [...(sources.items ?? []), "Stage 3 Central Register"];
+        sources.items = [...(sources.items ?? []), "Stage 3 Central Store"];
       }
       if (selections.inspections === "manage" && inspectionStages.includes("review_finance")) {
         sources.depreciation = [...(sources.depreciation ?? []), "Stage 4 Finance Review"];
@@ -659,7 +659,7 @@ function RoleModal({
                         <Ic d={LOCK_ICON_PATH} size={13} />
                         <span>Inspection Stage Access</span>
                         <span className="mono" style={{ fontSize: 11, color: "var(--muted)" }}>
-                          {inspectionStages.length} of 4 stages selected
+                          {inspectionStages.length} of {Object.keys(INSPECTION_STAGE_LABELS).length} stages selected
                         </span>
                       </div>
                       <div className="inspection-stage-picker-hint">

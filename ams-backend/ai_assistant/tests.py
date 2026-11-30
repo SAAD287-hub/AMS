@@ -128,15 +128,10 @@ class AssistantServiceFormattingTests(TestCase):
 
     @patch("ai_assistant.service._import_langchain_dependencies")
     @patch("ai_assistant.service._import_openrouter_model")
-    def test_stream_chat_events_yields_openui_deltas(self, model_import_mock, deps_import_mock):
-        class FakeChunk:
-            def __init__(self, content):
-                self.content = content
-
+    def test_stream_chat_events_returns_the_written_answer_only(self, model_import_mock, deps_import_mock):
         class FakeModel:
-            def stream(self, _messages):
-                yield FakeChunk("root = ")
-                yield FakeChunk('Card([])')
+            def stream(self, _messages):  # must not be called: no second "render as UI" pass
+                raise AssertionError("stream_chat_events should not render OpenUI")
 
         class FakeSqlAgent:
             def invoke(self, _payload, **kwargs):
@@ -170,8 +165,8 @@ class AssistantServiceFormattingTests(TestCase):
         service = InventoryAssistantService(user=self.user)
         events = list(service.stream_chat_events(message="Show low inventory", history=[]))
 
-        self.assertEqual(events[0]["type"], "status")
-        self.assertEqual(events[1]["type"], "sql_answer")
-        self.assertEqual(events[3]["type"], "openui_delta")
-        self.assertEqual(events[4]["type"], "openui_delta")
-        self.assertEqual(events[-1]["openui_code"], "root = Card([])")
+        self.assertEqual([e["type"] for e in events], ["status", "sql_answer", "final"])
+        final = events[-1]
+        self.assertEqual(final["mode"], "text")
+        self.assertEqual(final["text"], "Two items are below their threshold.")
+        self.assertIsNone(final["openui_code"])

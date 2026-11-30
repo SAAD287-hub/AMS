@@ -152,9 +152,14 @@ class InspectionFinanceScopeContractTests(TestCase):
         user.user_permissions.add(self._perm("change_inspectioncertificate"))
 
         self.client.force_authenticate(user=user)
-        response = self.client.post(f"/api/inventory/inspections/{certificate.id}/complete/")
+        response = self.client.post(f"/api/inventory/inspections/{certificate.id}/submit_to_signed_certificate/")
 
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(response.data["detail"], "You do not have permission to complete finance reviews.")
+        self.assertEqual(response.data["detail"], "You do not have permission to approve finance reviews.")
+
+        # Nor can it skip straight to completion: that needs the stage-5 permission.
+        complete = self.client.post(f"/api/inventory/inspections/{certificate.id}/complete/")
+        self.assertEqual(complete.status_code, 403)
+
         certificate.refresh_from_db()
         self.assertEqual(certificate.stage, InspectionStage.FINANCE_REVIEW)

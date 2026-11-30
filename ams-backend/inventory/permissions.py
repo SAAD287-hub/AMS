@@ -206,8 +206,8 @@ class StockRegisterPermission(permissions.BasePermission):
     """Domain-permission gate for /api/inventory/stock-registers/.
 
     Creating and deleting a register is admin-only — the three defaults (CSR,
-    DSR, FFR) are auto-seeded per department, so departments never need to add
-    or remove them. Edit, close, and reopen stay on their domain permissions
+    DSR, FFR) are auto-seeded on every main store, the Central Store included,
+    so no one needs to add or remove them. Edit, close, and reopen stay on their domain permissions
     so department users can still manage register lifecycle on their own store.
     """
 

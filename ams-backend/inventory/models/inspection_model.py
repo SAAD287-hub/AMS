@@ -10,6 +10,7 @@ class InspectionStage(models.TextChoices):
     STOCK_DETAILS = 'STOCK_DETAILS', 'Stock Details (Stage 2)'
     CENTRAL_REGISTER = 'CENTRAL_REGISTER', 'Central Register (Stage 3)'
     FINANCE_REVIEW = 'FINANCE_REVIEW', 'Finance Review (Stage 4)'
+    SIGNED_CERTIFICATE = 'SIGNED_CERTIFICATE', 'Signed Certificate (Stage 5)'
     COMPLETED = 'COMPLETED', 'Completed'
     REJECTED = 'REJECTED', 'Rejected'
 
@@ -76,6 +77,12 @@ class InspectionCertificate(models.Model):
     revision_requested_reason = models.TextField(blank=True, null=True)
     revision_requested_from_stage = models.CharField(max_length=20, choices=InspectionStage.choices, null=True, blank=True)
 
+    # Stage 5: who closed the inspection. Stage 5 belongs to the department
+    # side (initiator / stock-details filler) or an admin; see
+    # InspectionCertificate.can_act_signed_certificate.
+    completed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='completed_inspections')
+    completed_at = models.DateTimeField(null=True, blank=True)
+
     rejected_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True, related_name='rejected_inspections')
     rejected_at = models.DateTimeField(null=True, blank=True)
     rejection_reason = models.TextField(blank=True, null=True)
@@ -86,6 +93,24 @@ class InspectionCertificate(models.Model):
 
     def __str__(self):
         return f"IC-{self.contract_no} ({self.stage})"
+
+    def signed_certificate_actor_ids(self):
+        """The department-side people who own stage 5.
+
+        Whoever initiated the inspection or entered its stock details is the
+        one holding the paper certificate that comes back signed. Either
+        counts: root-level inspections skip stock details, so requiring both
+        would leave them with nobody able to upload.
+        """
+        return {uid for uid in (self.initiated_by_id, self.stock_filled_by_id) if uid}
+
+    def can_act_signed_certificate(self, user):
+        """May `user` upload the signed certificate, complete, or return stage 5?"""
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser or user.groups.filter(name='System Admin').exists():
+            return True
+        return user.pk in self.signed_certificate_actor_ids()
 
     class Meta:
         ordering = ['-created_at']
@@ -180,6 +205,11 @@ class InspectionItem(models.Model):
     def __str__(self):
         return f"{self.item_description[:50]} ({self.inspection_certificate.contract_no})"
 
+class InspectionDocumentType(models.TextChoices):
+    SUPPORTING = 'SUPPORTING', 'Supporting document'
+    SIGNED_CERTIFICATE = 'SIGNED_CERTIFICATE', 'Signed Inspection Certificate'
+
+
 class InspectionDocument(models.Model):
     inspection_certificate = models.ForeignKey(
         'InspectionCertificate',
@@ -188,6 +218,22 @@ class InspectionDocument(models.Model):
     )
     file = models.FileField(upload_to='inspection_docs/')
     label = models.CharField(max_length=255, blank=True, null=True)
+    doc_type = models.CharField(
+        max_length=32,
+        choices=InspectionDocumentType.choices,
+        default=InspectionDocumentType.SUPPORTING,
+        help_text=(
+            "SIGNED_CERTIFICATE is the certificate that comes back signed after "
+            "finance review; an inspection cannot be completed without one."
+        ),
+    )
+    uploaded_by = models.ForeignKey(
+        User,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='uploaded_inspection_documents',
+    )
     uploaded_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

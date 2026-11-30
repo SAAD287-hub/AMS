@@ -14,6 +14,8 @@ type NavItem = {
   icon: React.ReactNode | string;
   module?: string;
   level?: CapabilityLevel;
+  /** Visible only to superusers and "System Admin" members, regardless of module capabilities. */
+  adminOnly?: boolean;
 };
 
 type NavGroup = {
@@ -21,7 +23,7 @@ type NavGroup = {
   items: NavItem[];
 };
 
-const IMPLEMENTED_ROUTES = new Set(["/dashboard", "/users", "/employees", "/roles", "/locations", "/categories", "/items", "/vendors", "/stores", "/stock-entries", "/stock-registers", "/reports", "/inspections", "/maintenance", "/depreciation"]);
+const IMPLEMENTED_ROUTES = new Set(["/dashboard", "/users", "/employees", "/roles", "/locations", "/categories", "/items", "/vendors", "/stores", "/stock-entries", "/stock-registers", "/reports", "/inspections", "/maintenance", "/depreciation", "/audit"]);
 
 const NavIcon = ({ d, size = 18 }: { d: React.ReactNode | string; size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ flexShrink: 0 }} aria-hidden="true" focusable="false">
@@ -77,14 +79,14 @@ const NAV_ITEMS: NavGroup[] = [
       { key: "users", label: "User Management", href: "/users", module: "users", icon: <><circle cx="9" cy="8" r="3.2"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="7" r="2.6"/><path d="M21 19c0-2.7-1.8-5-4.5-5"/></> },
       { key: "employees", label: "Employees", href: "/employees", module: "employees", icon: <><path d="M20 21a8 8 0 10-16 0"/><circle cx="12" cy="7" r="4"/><path d="M16 11l2 2 4-4"/></> },
       { key: "roles", label: "Roles", href: "/roles", module: "roles", icon: <><rect x="4" y="5" width="16" height="14" rx="3"/><path d="M8 9h8M8 13h5"/></> },
-      { key: "audit", label: "Audit Log", href: "/audit", module: "audit", icon: <><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></> },
+      { key: "audit", label: "Audit Log", href: "/audit", module: "audit", adminOnly: true, icon: <><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></> },
     ],
   },
 ];
 
 export function AppSidebar() {
   const pathname = usePathname();
-  const { can } = useCapabilities();
+  const { can, isAdmin } = useCapabilities();
   const { getModuleCount, markModuleAlertsViewed } = useNotifications();
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -121,6 +123,7 @@ export function AppSidebar() {
   }, [activeModule, markModuleAlertsViewed]);
 
   const isAllowed = (item: NavItem) => {
+    if (item.adminOnly) return isAdmin;
     if (!item.module) return true;
     return can(item.module, item.level ?? "view");
   };
@@ -193,7 +196,7 @@ export function AppSidebar() {
               const reason = !implemented
                 ? "Coming soon"
                 : !allowed
-                  ? "You don't have access to this section"
+                  ? item.adminOnly ? "Admins only" : "You don't have access to this section"
                   : undefined;
               const className =
                 "sb-item" +
@@ -226,15 +229,34 @@ export function AppSidebar() {
                 );
               }
 
+              const active = isActive(item.href);
+              // Collapsed rows are icon-only, so they carry their name (and
+              // alert count) for hover tooltips and screen readers.
+              const collapsedName = alertCount > 0
+                ? `${item.label}, ${badge} alert${alertCount === 1 ? "" : "s"}`
+                : item.label;
+
               return (
-                <Link key={item.key} href={item.href} className={className}>
+                <Link
+                  key={item.key}
+                  href={item.href}
+                  className={className}
+                  aria-current={active ? "page" : undefined}
+                  title={collapsed ? collapsedName : undefined}
+                  aria-label={collapsed ? collapsedName : undefined}
+                >
                   <span className="sb-rail" />
                   <span className="sb-icon">
                     <NavIcon d={item.icon} size={16} />
-                    {collapsed && alertCount > 0 ? <span className="sb-icon-badge">{badge}</span> : null}
+                    {collapsed && alertCount > 0 ? <span className="sb-icon-badge" aria-hidden="true">{badge}</span> : null}
                   </span>
                   {!collapsed && <span className="sb-label">{item.label}</span>}
-                  {!collapsed && alertCount > 0 ? <span className="sb-badge">{badge}</span> : null}
+                  {!collapsed && alertCount > 0 ? (
+                    <span className="sb-badge">
+                      {badge}
+                      <span className="sr-only"> alert{alertCount === 1 ? "" : "s"}</span>
+                    </span>
+                  ) : null}
                 </Link>
               );
             })}

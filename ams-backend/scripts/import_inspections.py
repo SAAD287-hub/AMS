@@ -633,6 +633,10 @@ for spec in INSPECTIONS:
         ic.finance_reviewed_by = finance
         ic.finance_reviewed_at = timezone.now()
         ic.finance_check_date = timezone.localdate()
+        # Imported records skip stage 5; credit completion to finance, as
+        # migration 0077 does for inspections completed before stage 5 existed.
+        ic.completed_by = finance
+        ic.completed_at = ic.finance_reviewed_at
         ic.save()
 
         print(f"  + {cno}  ->  COMPLETED  ({len(spec['items'])} items)")

@@ -14,6 +14,9 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.tokens import RefreshToken
 
+from audit.models import AuditAction
+from audit.recorder import record_auth_event
+
 log = logging.getLogger(__name__)
 
 
@@ -116,6 +119,10 @@ class CookieLoginView(APIView):
         password = request.data.get('password')
 
         if not username or not password:
+            record_auth_event(
+                request, AuditAction.LOGIN_FAILED,
+                username=username if isinstance(username, str) else '',
+            )
             return Response(
                 {'detail': 'username and password are required.'},
                 status=status.HTTP_400_BAD_REQUEST,
@@ -138,6 +145,11 @@ class CookieLoginView(APIView):
                         )
                 except Exception:  # pragma: no cover - logging must never break login
                     pass
+            # Audit the attempt under the submitted username (never the password).
+            record_auth_event(
+                request, AuditAction.LOGIN_FAILED,
+                username=username if isinstance(username, str) else '',
+            )
             return Response(
                 {'detail': 'Invalid credentials.'},
                 status=status.HTTP_401_UNAUTHORIZED,
@@ -154,6 +166,7 @@ class CookieLoginView(APIView):
         refresh = RefreshToken.for_user(user)
         response = Response({'detail': 'Login successful.'}, status=status.HTTP_200_OK)
         _set_token_cookies(response, str(refresh.access_token), str(refresh))
+        record_auth_event(request, AuditAction.LOGIN, user=user, summary='Signed in')
         return response
 
 
@@ -243,6 +256,7 @@ class CookieLogoutView(APIView):
                 RefreshToken(raw_refresh).blacklist()
             except TokenError:
                 pass  # An invalid/already-revoked token must not prevent logout.
+        record_auth_event(request, AuditAction.LOGOUT, user=request.user, summary='Signed out')
         response = Response({'detail': 'Logged out.'}, status=status.HTTP_200_OK)
         response.delete_cookie(ACCESS_COOKIE, path='/', domain=settings.COOKIE_DOMAIN)
         response.delete_cookie(REFRESH_COOKIE, path='/', domain=settings.COOKIE_DOMAIN)

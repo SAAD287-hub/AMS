@@ -1,4 +1,4 @@
-import type { InspectionItemRecord } from "@/lib/inspectionUi";
+import { hasSignedCertificate, type InspectionDocumentRecord, type InspectionItemRecord } from "@/lib/inspectionUi";
 
 export type StageItemsPayloadMode = "stock" | "central" | "finance";
 export type StockRegisterStoreLike = {
@@ -21,6 +21,7 @@ export type InspectionCentralStoreLocationLike = InspectionMainStoreLocationLike
 type InspectionStageValidationRecord = {
   stage?: string | null;
   finance_check_date?: string | null;
+  documents?: InspectionDocumentRecord[] | null;
   items?: InspectionItemRecord[];
 };
 
@@ -158,6 +159,10 @@ export function validateInspectionStageRequiredFields(
         errors[`items.${index}.capitalization_cost`] = "Enter a capitalized cost.";
       }
     });
+  }
+
+  if (inspection.stage === "SIGNED_CERTIFICATE" && !hasSignedCertificate(inspection)) {
+    errors.signed_certificate = "Upload the signed Inspection Certificate.";
   }
 
   return errors;

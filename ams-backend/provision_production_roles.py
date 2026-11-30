@@ -99,6 +99,8 @@ ROLE_DEFINITIONS: dict[str, dict[str, Any]] = {
             "depreciation": "full",
             "maintenance": "view",
         },
+        # Stage 5 (signed certificate) is not a role stage: it belongs to the
+        # inspection's initiator / stock-details filler, or an admin.
         "inspection_stages": ["review_finance"],
     },
 }

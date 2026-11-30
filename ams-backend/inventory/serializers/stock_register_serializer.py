@@ -37,12 +37,21 @@ class StockRegisterSerializer(serializers.ModelSerializer):
         return agg['mx'] or 0
 
     def get_department(self, obj):
+        # Despite the field name, this is whatever standalone location owns the
+        # store — a Department, but equally an Office, Building or Lab, since
+        # the default registers are seeded for every non-root standalone. The
+        # type is included so the UI can say which it actually is instead of
+        # labelling all of them "department".
         if not obj.store:
             return None
         standalone = obj.store.get_parent_standalone()
         if not standalone:
             return None
-        return {'id': standalone.id, 'name': standalone.name}
+        return {
+            'id': standalone.id,
+            'name': standalone.name,
+            'location_type': standalone.location_type,
+        }
 
     def validate(self, attrs):
         register_number = attrs.get('register_number') or getattr(self.instance, 'register_number', None)

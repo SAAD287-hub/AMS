@@ -5,6 +5,7 @@ Returns:
     {
       "modules": { "users": "manage", "roles": "view", ... },
       "is_superuser": true|false,
+      "is_system_admin": true|false,   # superuser or "System Admin" member (audit log access)
       "manifest": {
         "<module>": ["view", "manage", "full"],
         ...
@@ -20,6 +21,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from ams.permissions_manifest import MODULES, INSPECTION_STAGE_PERMS, ALL_INSPECTION_STAGE_KEYS
+from audit.permissions import is_system_admin
 from user_management.services.capability_service import (
     compute_capabilities_for_user,
     compute_inspection_stages_for_user,
@@ -43,6 +45,7 @@ def capabilities(request):
         {
             "modules": modules,
             "is_superuser": bool(request.user.is_superuser),
+            "is_system_admin": is_system_admin(request.user),
             "manifest": manifest,
             "dependencies": dependencies,
             "inspection_stages": {

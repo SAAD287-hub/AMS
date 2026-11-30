@@ -8,9 +8,12 @@ from django.http import QueryDict
 
 
 class _RegisterRateThrottle(ScopedRateThrottle):
-    """Throttle user-creation POSTs. Rate from DEFAULT_THROTTLE_RATES['register']."""
+    """Throttle admin user-creation POSTs, keyed per admin.
+
+    Rate from DEFAULT_THROTTLE_RATES['user_provisioning'].
+    """
     def allow_request(self, request, view):
-        self.scope = 'register'
+        self.scope = 'user_provisioning'
         self.rate = self.get_rate()
         self.num_requests, self.duration = self.parse_rate(self.rate)
         return super(ScopedRateThrottle, self).allow_request(request, view)

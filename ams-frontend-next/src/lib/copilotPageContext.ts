@@ -76,14 +76,16 @@ const INSPECTION_STAGE_ORDER: InspectionStage[] = [
   "STOCK_DETAILS",
   "CENTRAL_REGISTER",
   "FINANCE_REVIEW",
+  "SIGNED_CERTIFICATE",
   "COMPLETED",
 ];
 
 const INSPECTION_STAGE_LABELS: Record<InspectionStage, string> = {
   DRAFT: "Draft",
   STOCK_DETAILS: "Stock Details",
-  CENTRAL_REGISTER: "Central Register",
+  CENTRAL_REGISTER: "Central Store",
   FINANCE_REVIEW: "Finance Review",
+  SIGNED_CERTIFICATE: "Signed Certificate",
   COMPLETED: "Completed",
   REJECTED: "Rejected",
 };
@@ -92,13 +94,15 @@ const INSPECTION_TRANSITIONS: Partial<Record<InspectionStage, string>> = {
   DRAFT: "initiate",
   STOCK_DETAILS: "submit_to_central_register",
   CENTRAL_REGISTER: "submit_to_finance_review",
-  FINANCE_REVIEW: "complete",
+  FINANCE_REVIEW: "submit_to_signed_certificate",
+  SIGNED_CERTIFICATE: "complete",
 };
 
 const ROOT_INSPECTION_STAGE_ORDER: InspectionStage[] = [
   "DRAFT",
   "CENTRAL_REGISTER",
   "FINANCE_REVIEW",
+  "SIGNED_CERTIFICATE",
   "COMPLETED",
 ];
 

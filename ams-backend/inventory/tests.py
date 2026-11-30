@@ -41,6 +41,35 @@ from user_management.services.capability_service import resolve_selections_to_co
 from user_management.signals import EXPLICIT_PERMISSION_IMPLICATIONS
 
 
+def _complete_through_signed_certificate(client, user, certificate):
+    """Drive a FINANCE_REVIEW inspection to COMPLETED the way the UI does.
+
+    Finance approval moves it to stage 5 (Signed Certificate); the signed copy
+    is attached; then stage 5 completes it. Tests here are about *other*
+    completion effects (batch numbering, finance dates, provisional items), so
+    the upload itself is done directly.
+    """
+    from django.core.files.uploadedfile import SimpleUploadedFile
+    from inventory.models import InspectionDocument, InspectionDocumentType
+
+    approve = client.post(f'/api/inventory/inspections/{certificate.id}/submit_to_signed_certificate/')
+    assert approve.status_code == 200, approve.data
+
+    # Stage 5 belongs to the initiator / stock-details filler (or an admin).
+    # Make the test's user the initiator if they aren't already an owner.
+    certificate.refresh_from_db()
+    if not certificate.can_act_signed_certificate(user):
+        type(certificate).objects.filter(pk=certificate.pk).update(initiated_by=user)
+
+    InspectionDocument.objects.create(
+        inspection_certificate=certificate,
+        file=SimpleUploadedFile('signed.pdf', b'%PDF-1.4 test', content_type='application/pdf'),
+        label='Signed Inspection Certificate',
+        doc_type=InspectionDocumentType.SIGNED_CERTIFICATE,
+    )
+    return client.post(f'/api/inventory/inspections/{certificate.id}/complete/')
+
+
 class CategoryDomainPermissionBootstrapTests(TestCase):
     def test_category_domain_permissions_exist(self):
         perms = set(
@@ -816,7 +845,7 @@ class InspectionRootWorkflowTests(TestCase):
         )
 
         self.client.force_authenticate(user=user)
-        response = self.client.post(f'/api/inventory/inspections/{certificate.id}/complete/')
+        response = _complete_through_signed_certificate(self.client, user, certificate)
 
         self.assertEqual(response.status_code, 200, response.data)
         certificate.refresh_from_db()
@@ -1168,7 +1197,7 @@ class InspectionWorkflowReturnAndCancellationTests(TestCase):
         )
 
         self.client.force_authenticate(user=user)
-        response = self.client.post(f'/api/inventory/inspections/{certificate.id}/complete/')
+        response = _complete_through_signed_certificate(self.client, user, certificate)
 
         self.assertEqual(response.status_code, 200, response.data)
         certificate.refresh_from_db()
@@ -1260,7 +1289,7 @@ class InspectionWorkflowReturnAndCancellationTests(TestCase):
         certificate.central_store_filled_at = timezone.now()
         certificate.save(update_fields=['stage', 'central_store_filled_by', 'central_store_filled_at'])
 
-        complete_response = self.client.post(f'/api/inventory/inspections/{certificate.id}/complete/')
+        complete_response = _complete_through_signed_certificate(self.client, user, certificate)
 
         self.assertEqual(complete_response.status_code, 200, complete_response.data)
         certificate.refresh_from_db()
@@ -1478,7 +1507,7 @@ class InspectionTrackingIntakeTests(TestCase):
 
         client = APIClient()
         client.force_authenticate(user=self.user)
-        response = client.post(f'/api/inventory/inspections/{certificate.id}/complete/')
+        response = _complete_through_signed_certificate(client, self.user, certificate)
 
         self.assertEqual(response.status_code, 200, response.data)
         inspection_item = certificate.items.get()
@@ -1547,7 +1576,7 @@ class InspectionTrackingIntakeTests(TestCase):
 
         client = APIClient()
         client.force_authenticate(user=self.user)
-        response = client.post(f'/api/inventory/inspections/{certificate.id}/complete/')
+        response = _complete_through_signed_certificate(client, self.user, certificate)
 
         self.assertEqual(response.status_code, 200, response.data)
         inspection_item = certificate.items.get()

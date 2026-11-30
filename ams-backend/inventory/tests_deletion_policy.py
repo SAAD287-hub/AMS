@@ -106,21 +106,37 @@ class InventoryDeletionPolicyTests(TestCase):
         self.assertEqual(delete_resp.status_code, 400)
         self.assertTrue(Item.objects.filter(pk=item.id).exists())
 
-    def test_empty_standalone_location_deletes_its_auto_created_store(self):
+    def test_standalone_locations_auto_store_registers_block_plain_delete(self):
+        """Every auto-created main store is seeded with CSR/DSR/FFR.
+
+        Those registers are CASCADE in the schema, so they are releasable --
+        but only when the caller opts into a cascading delete. A plain delete
+        reports them instead of silently destroying them.
+        """
+        root = self._root()
+
+        resp = self.client.delete(f"/api/inventory/locations/{root.id}/")
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("stock registers", str(resp.data).lower())
+        self.assertTrue(Location.objects.filter(pk=root.id).exists())
+
+    def test_standalone_location_cascade_deletes_its_auto_created_store(self):
         root = self._root()
         store_id = root.auto_created_store_id
 
-        resp = self.client.delete(f"/api/inventory/locations/{root.id}/")
+        resp = self.client.delete(f"/api/inventory/locations/{root.id}/?cascade=true")
 
         self.assertEqual(resp.status_code, 204)
         self.assertFalse(Location.objects.filter(pk=root.id).exists())
         self.assertFalse(Location.objects.filter(pk=store_id).exists())
+        self.assertFalse(StockRegister.objects.filter(store_id=store_id).exists())
 
-    def test_empty_auto_created_main_store_can_be_deleted_and_unlinked(self):
+    def test_auto_created_main_store_cascade_deletes_and_unlinks(self):
         root = self._root()
         store_id = root.auto_created_store_id
 
-        resp = self.client.delete(f"/api/inventory/locations/{store_id}/")
+        resp = self.client.delete(f"/api/inventory/locations/{store_id}/?cascade=true")
 
         self.assertEqual(resp.status_code, 204)
         self.assertFalse(Location.objects.filter(pk=store_id).exists())

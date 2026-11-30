@@ -118,9 +118,15 @@ interface AttentionItem {
   title: string;
   meta: string;
   count: number;
-  tone: "critical" | "warning" | "info";
+  tone: "critical" | "warning" | "info" | "clear";
   href: string;
   module: string;
+}
+
+/** Empty queues read as calm; only queues with work in them raise a tone. */
+function queueTone(count: number, criticalAbove: number): AttentionItem["tone"] {
+  if (count <= 0) return "clear";
+  return count > criticalAbove ? "critical" : "warning";
 }
 
 interface ActivityRow {
@@ -463,7 +469,8 @@ export default function DashboardPage() {
     const transit = data.stock.reduce((sum, row) => sum + n(row.in_transit_quantity), 0);
     const lowStock = data.stock.filter(row => n(row.quantity) > 0 && n(row.available_quantity) <= Math.max(1, Math.floor(n(row.quantity) * 0.2))).length;
     const pendingAcknowledgements = data.stockEntries.filter(entry => includesStatus(entry.status, ["issued", "pending", "await", "draft"])).length;
-    const inspectionWaiting = data.inspections.filter(inspection => includesStatus(inspection.stage, ["central", "stock", "finance", "review"]) && !includesStatus(inspection.status, ["complete", "approved", "closed", "cancel", "reject"])).length;
+    // Every stage between initiation and completion is waiting on someone.
+    const inspectionWaiting = data.inspections.filter(inspection => !["DRAFT", "COMPLETED", "REJECTED"].includes(String(inspection.stage ?? "").toUpperCase()) && !includesStatus(inspection.status, ["complete", "approved", "closed", "cancel", "reject"])).length;
     const maintenanceOverdue = data.maintenance.filter(order => {
       if (includesStatus(order.status, ["complete", "cancel", "closed"])) return false;
       if (!order.due_date) return includesStatus(order.priority, ["high", "critical"]);
@@ -549,17 +556,17 @@ export default function DashboardPage() {
         title: "Acknowledge transfer",
         meta: "Stock entries waiting for receiving action",
         count: totals.pendingAcknowledgements,
-        tone: totals.pendingAcknowledgements > 4 ? "critical" : "warning",
+        tone: queueTone(totals.pendingAcknowledgements, 4),
         href: "/stock-entries",
         module: "Stock Entries",
       });
     }
     if (access.inspections) {
       items.push({
-        title: "Inspection waiting central register",
+        title: "Inspections waiting for action",
         meta: "Certificates still moving through register stages",
         count: totals.inspectionWaiting,
-        tone: totals.inspectionWaiting > 8 ? "critical" : "warning",
+        tone: queueTone(totals.inspectionWaiting, 8),
         href: "/inspections",
         module: "Inspections",
       });
@@ -569,7 +576,7 @@ export default function DashboardPage() {
         title: "Low stock threshold",
         meta: "Rows below available stock threshold",
         count: totals.lowStock,
-        tone: totals.lowStock > 10 ? "critical" : "warning",
+        tone: queueTone(totals.lowStock, 10),
         href: "/reports",
         module: "Inventory",
       });
@@ -579,7 +586,7 @@ export default function DashboardPage() {
         title: "Maintenance overdue",
         meta: "Open work orders past due or high priority",
         count: totals.maintenanceOverdue,
-        tone: totals.maintenanceOverdue > 0 ? "critical" : "info",
+        tone: queueTone(totals.maintenanceOverdue, 0),
         href: "/maintenance",
         module: "Maintenance",
       });

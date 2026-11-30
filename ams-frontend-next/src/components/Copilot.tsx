@@ -1,6 +1,5 @@
 "use client";
 
-import dynamic from "next/dynamic";
 import { FormEvent, KeyboardEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import { friendlyMessage } from "@/lib/api";
@@ -9,13 +8,6 @@ import {
   buildAssistantHistory,
   streamAssistantResponse,
 } from "@/lib/assistant";
-
-// The OpenUI renderer pulls in @openuidev/* (~1.7MB) and only a minority of
-// answers use it, so it loads on first need rather than with the panel.
-const AssistantOpenUiRenderer = dynamic(
-  () => import("@/components/AssistantOpenUiRenderer").then(m => ({ default: m.AssistantOpenUiRenderer })),
-  { ssr: false, loading: () => <p className="copilot-note">Rendering…</p> },
-);
 
 const SUGGESTIONS = [
   "Which items are below their stock threshold?",
@@ -74,7 +66,6 @@ export function Copilot() {
     setIsSending(true);
     setStatus("Querying the AMS database");
 
-    let streamed = "";
     try {
       await streamAssistantResponse({
         message: question,
@@ -88,19 +79,13 @@ export function Copilot() {
             setStatus("Preparing the answer");
             return;
           }
-          if (event.type === "openui_delta") {
-            streamed += event.delta;
-            return;
-          }
           if (event.type === "final") {
-            const isOpenUi = event.mode === "openui" && Boolean(event.openui_code);
+            // The reply is shown as written text only — no generated UI preview.
             setMessages(prev => [...prev, {
               id: replyId,
               role: "assistant",
-              kind: isOpenUi ? "openui" : "text",
-              text: isOpenUi ? "" : event.text,
-              openuiCode: isOpenUi ? event.openui_code ?? streamed : undefined,
-              sqlAnswer: event.sql_answer,
+              kind: "text",
+              text: event.text || event.sql_answer || "",
             }]);
             return;
           }
@@ -164,14 +149,7 @@ export function Copilot() {
           <div className="copilot-thread" ref={threadRef}>
             {messages.map(message => (
               <div key={message.id} className={`copilot-msg copilot-msg--${message.role}`}>
-                {message.kind === "openui" && message.openuiCode ? (
-                  <AssistantOpenUiRenderer code={message.openuiCode} isStreaming={false} />
-                ) : (
-                  <p>{message.text}</p>
-                )}
-                {message.sqlAnswer && message.kind === "openui" ? (
-                  <p className="copilot-note">{message.sqlAnswer}</p>
-                ) : null}
+                <p>{message.text}</p>
               </div>
             ))}
 

@@ -46,6 +46,7 @@ INSTALLED_APPS = [
     'user_management',
     'notifications',
     'ai_assistant',
+    'audit',
 ]
 
 MIDDLEWARE = [
@@ -56,6 +57,9 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware',
+    # One audit event per mutating request, written after the view's
+    # ATOMIC_REQUESTS transaction has committed or rolled back (audit/middleware.py).
+    'audit.middleware.AuditMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
 ]
@@ -174,7 +178,13 @@ REST_FRAMEWORK = {
         # brute-forcing a single account (IP-only throttle at 5/min is
         # insufficient if attackers rotate source IPs).
         'login_username': '10/minute',
-        'register': '3/hour',
+        # Admin provisioning of user accounts, keyed per admin. This was
+        # 'register' at 3/hour — a public-signup abuse limit applied to an
+        # endpoint that has no public path: Djoser's user_create is disabled
+        # and POST /api/users/management/ requires create_user_accounts. The
+        # effect was that onboarding a department stalled after three
+        # accounts. The cap still bounds a compromised admin account.
+        'user_provisioning': '60/hour',
         'password_change': '5/minute',
         'avatar_upload': '10/hour',
         'item_search': '60/minute',
@@ -230,6 +240,10 @@ COOKIE_SECURE = config(
     default=True,
     cast=bool,
 )
+
+# Audit log (audit app). Disable only for one-off bulk imports run from the
+# shell, where one "System" event per changed row is unwanted.
+AUDIT_LOG_ENABLED = config('AUDIT_LOG_ENABLED', default=True, cast=bool)
 
 VOICE_MINUTE_LIMIT = config('VOICE_MINUTE_LIMIT', default=20, cast=int)
 VOICE_DAILY_LIMIT = config('VOICE_DAILY_LIMIT', default=200, cast=int)

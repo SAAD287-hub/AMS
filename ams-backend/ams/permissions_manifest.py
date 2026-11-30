@@ -33,6 +33,21 @@ INSPECTION_STAGE_PERMS: dict[str, str] = {
 
 ALL_INSPECTION_STAGE_KEYS = list(INSPECTION_STAGE_PERMS.keys())
 
+# Stages performed by a central office rather than by the owning department.
+# There is one Central Store and one Finance office handling every
+# department's inspections, so a role holding either of these stages has to
+# see inspections university-wide -- scoped to its own department it would
+# only ever see the handful of inspections raised *by* that office, never the
+# ones queued up waiting on it.
+CENTRAL_INSPECTION_STAGE_KEYS = ("fill_central_register", "review_finance")
+
+# Granted alongside a central stage. Note this is deliberately NOT implied by
+# the stage permission itself at the queryset level -- see
+# InspectionCertificateViewSet.get_queryset and the scope contract tests:
+# holding inventory.review_finance alone must not widen visibility. The widening
+# is a role-composition decision made here, where an admin picks the stage.
+UNIVERSITY_WIDE_INSPECTION_PERM = "inventory.view_all_inspections"
+
 MODULES: dict[str, ModuleSpec] = {
     "users": {
         "view": {

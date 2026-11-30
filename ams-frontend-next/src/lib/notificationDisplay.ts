@@ -10,8 +10,9 @@ export interface NotificationDisplay {
 const STAGE_LABELS: Record<string, string> = {
   DRAFT: "Draft",
   STOCK_DETAILS: "Stock details",
-  CENTRAL_REGISTER: "Central Register",
+  CENTRAL_REGISTER: "Central Store",
   FINANCE_REVIEW: "Finance Review",
+  SIGNED_CERTIFICATE: "Signed Certificate",
   COMPLETED: "Completed",
   REJECTED: "Rejected",
 };
@@ -162,11 +163,11 @@ const ALERT_COPY: Record<string, AlertCopy> = {
     headline: "Stock details pending",
     preview: (n) =>
       n === 1
-        ? "1 inspection certificate is waiting at Stage 2. Your department needs to record stock-register entries before it can move to Central Register."
-        : `${n} inspection certificates are waiting at Stage 2. Your department needs to record stock-register entries before they can move to Central Register.`,
+        ? "1 inspection certificate is waiting at Stage 2. Your department needs to record stock-register entries before it can move to Central Store."
+        : `${n} inspection certificates are waiting at Stage 2. Your department needs to record stock-register entries before they can move to Central Store.`,
   },
   "inspections-central-register": {
-    headline: "Central Register linking pending",
+    headline: "Central Store linking pending",
     preview: (n) =>
       n === 1
         ? "1 inspection certificate is at Stage 3. Each line item still needs to be linked to a catalog record before it can move to Finance Review."
@@ -176,8 +177,15 @@ const ALERT_COPY: Record<string, AlertCopy> = {
     headline: "Finance Review ready",
     preview: (n) =>
       n === 1
-        ? "1 inspection certificate has cleared Central Register. Finance can capitalize the fixed assets and close it out."
-        : `${n} inspection certificates have cleared Central Register. Finance can capitalize the fixed assets and close them out.`,
+        ? "1 inspection certificate has cleared Central Store. Approve it to send it on for the signed certificate."
+        : `${n} inspection certificates have cleared Central Store. Approve them to send them on for the signed certificate.`,
+  },
+  "inspections-signed-certificate": {
+    headline: "Signed certificate needed",
+    preview: (n) =>
+      n === 1
+        ? "1 inspection certificate passed Finance Review. Upload the signed Inspection Certificate to complete it."
+        : `${n} inspection certificates passed Finance Review. Upload their signed Inspection Certificates to complete them.`,
   },
   "stock-entries-pending-ack": {
     headline: "Receiver acknowledgement pending",

@@ -199,6 +199,40 @@ class CapabilityManifestItemsTests(TestCase):
         self.assertIn('inventory.view_locations', resolved)
         self.assertNotIn('inventory.post_depreciation', resolved)
 
+    def test_central_inspection_stages_grant_university_wide_visibility(self):
+        """A central office acts for every department, so it must see them all.
+
+        Finance and Central Store roles are scoped to their own location like
+        any other. Without this, the inspections queued up waiting on them --
+        which belong to the *originating* department -- are filtered out and
+        the role's work queue renders empty.
+        """
+        for stage in ('review_finance', 'fill_central_register'):
+            with self.subTest(stage=stage):
+                resolved = resolve_selections_to_codenames(
+                    {'inspections': 'manage'},
+                    inspection_stages=[stage],
+                )
+                self.assertIn('inventory.view_all_inspections', resolved)
+
+    def test_full_inspections_tier_also_gets_university_wide_visibility(self):
+        """'full' carries both central stages, so it must see every department,
+        and re-saving an existing 'full' role must not strip the permission."""
+        resolved = resolve_selections_to_codenames({'inspections': 'full'})
+
+        self.assertIn('inventory.review_finance', resolved)
+        self.assertIn('inventory.view_all_inspections', resolved)
+
+    def test_departmental_inspection_stages_stay_location_scoped(self):
+        resolved = resolve_selections_to_codenames(
+            {'inspections': 'manage'},
+            inspection_stages=['initiate_inspection', 'fill_stock_details'],
+        )
+
+        self.assertIn('inventory.initiate_inspection', resolved)
+        self.assertIn('inventory.fill_stock_details', resolved)
+        self.assertNotIn('inventory.view_all_inspections', resolved)
+
     def test_items_module_declared_with_view_manage_full(self):
         self.assertIn('items', MODULES)
         self.assertIn('view', MODULES['items'])

@@ -59,7 +59,7 @@ describe("copilot page context helpers", () => {
   it("builds inspection workflow context for the current and next stage", () => {
     expect(buildInspectionWorkflowContext("CENTRAL_REGISTER")).toMatchObject({
       current_stage: "CENTRAL_REGISTER",
-      current_stage_label: "Central Register",
+      current_stage_label: "Central Store",
       workflow_variant: "departmental",
       stock_details_required: true,
       previous_stage: "STOCK_DETAILS",
@@ -77,12 +77,12 @@ describe("copilot page context helpers", () => {
     })).toMatchObject({
       current_stage: "DRAFT",
       workflow_variant: "root_level",
-      stage_sequence: ["DRAFT", "CENTRAL_REGISTER", "FINANCE_REVIEW", "COMPLETED"],
+      stage_sequence: ["DRAFT", "CENTRAL_REGISTER", "FINANCE_REVIEW", "SIGNED_CERTIFICATE", "COMPLETED"],
       stock_details_required: false,
       skipped_stages: ["STOCK_DETAILS"],
       previous_stage: null,
       next_stage: "CENTRAL_REGISTER",
-      next_stage_label: "Central Register",
+      next_stage_label: "Central Store",
       transition_action: "initiate",
     });
   });

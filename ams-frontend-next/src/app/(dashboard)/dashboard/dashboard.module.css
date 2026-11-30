@@ -795,50 +795,38 @@
 .healthUnknown  { background: var(--muted-2); }
 
 /* Attention tile tone chips -light-mode palette (soft tinted wash). */
+/* Tone for the attention icon tile and its count chip. One hue per tone,
+   straight from the theme tokens: the old rules mixed the accent INTO the
+   card colour, which in dark mode dragged it down to a muddy pink-brown the
+   count could barely be read on, and added coloured glows on top. */
 .attention_critical {
-  background: color-mix(in oklch, var(--danger) 10%, var(--card));
-  color: color-mix(in oklch, var(--danger) 74%, var(--ink));
-  border-color: color-mix(in oklch, var(--danger) 30%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger) 8%, transparent);
+  background: var(--danger-weak);
+  color: var(--danger);
+  border-color: color-mix(in oklch, var(--danger) 38%, transparent);
 }
 
 .attention_warning {
-  background: color-mix(in oklch, var(--warn) 12%, var(--card));
-  color: color-mix(in oklch, var(--warn) 70%, var(--ink));
-  border-color: color-mix(in oklch, var(--warn) 30%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--warn) 8%, transparent);
+  background: var(--warn-weak);
+  color: var(--warn-ink);
+  border-color: var(--warn-border);
 }
 
 .attention_info {
-  background: color-mix(in oklch, var(--primary) 10%, var(--card));
-  color: color-mix(in oklch, var(--primary) 72%, var(--ink));
-  border-color: color-mix(in oklch, var(--primary) 26%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 8%, transparent);
+  background: var(--primary-weak);
+  color: var(--primary);
+  border-color: var(--primary-weak-border);
 }
 
-/* Dark-mode: richer saturated washes + glow for better contrast against deep ink. */
-:global([data-theme="dark"]) .attention_critical {
-  background: color-mix(in oklch, var(--danger) 22%, var(--card));
-  color: color-mix(in oklch, var(--danger) 55%, var(--card));
-  border-color: color-mix(in oklch, var(--danger) 50%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger) 20%, transparent),
-              0 0 12px color-mix(in oklch, var(--danger) 18%, transparent);
+/* Empty queue: quiet neutral tile with a green check; the count reads as
+   plain muted text rather than an alert. */
+.attention_clear {
+  background: var(--surface);
+  color: var(--success);
+  border-color: var(--hairline);
 }
-
-:global([data-theme="dark"]) .attention_warning {
-  background: color-mix(in oklch, var(--warn) 24%, var(--card));
-  color: color-mix(in oklch, var(--warn) 55%, var(--card));
-  border-color: color-mix(in oklch, var(--warn) 48%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--warn) 20%, transparent),
-              0 0 12px color-mix(in oklch, var(--warn) 18%, transparent);
-}
-
-:global([data-theme="dark"]) .attention_info {
-  background: color-mix(in oklch, var(--primary) 22%, var(--card));
-  color: color-mix(in oklch, var(--primary) 60%, var(--card));
-  border-color: color-mix(in oklch, var(--primary) 46%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 20%, transparent),
-              0 0 12px color-mix(in oklch, var(--primary) 18%, transparent);
+.attentionBadge.attention_clear {
+  background: transparent;
+  color: var(--muted);
 }
 
 @media (max-width: 1320px) {

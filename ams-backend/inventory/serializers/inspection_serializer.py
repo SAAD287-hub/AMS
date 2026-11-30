@@ -43,9 +43,17 @@ def validate_uploaded_file(file):
 
 
 class InspectionDocumentSerializer(serializers.ModelSerializer):
+    uploaded_by_name = serializers.SerializerMethodField()
+
     class Meta:
         model = InspectionDocument
-        fields = ('id', 'file', 'label', 'uploaded_at')
+        fields = ('id', 'file', 'label', 'doc_type', 'uploaded_by_name', 'uploaded_at')
+
+    def get_uploaded_by_name(self, obj):
+        user = obj.uploaded_by
+        if not user:
+            return None
+        return user.get_full_name() or user.username
 
     def validate_file(self, value):
         validate_uploaded_file(value)
@@ -109,6 +117,26 @@ class InspectionCertificateListSerializer(serializers.ModelSerializer):
     stock_filled_by_name = serializers.CharField(source='stock_filled_by.username', read_only=True, allow_null=True)
     central_store_filled_by_name = serializers.CharField(source='central_store_filled_by.username', read_only=True, allow_null=True)
     finance_reviewed_by_name = serializers.CharField(source='finance_reviewed_by.username', read_only=True, allow_null=True)
+    completed_by_name = serializers.CharField(source='completed_by.username', read_only=True, allow_null=True)
+    can_act_signed_certificate = serializers.SerializerMethodField()
+
+    def get_can_act_signed_certificate(self, obj):
+        """Whether the requesting user owns stage 5 of this inspection.
+
+        Same rule as InspectionCertificate.can_act_signed_certificate, but the
+        admin lookup is cached on the (shared) serializer context so a list
+        page costs one group query, not one per row.
+        """
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
+            return False
+        is_admin = self.context.get('_stage5_is_admin')
+        if is_admin is None:
+            is_admin = user.is_superuser or user.groups.filter(name='System Admin').exists()
+            self.context['_stage5_is_admin'] = is_admin
+        return is_admin or user.pk in obj.signed_certificate_actor_ids()
+
     revision_requested_by_name = serializers.CharField(source='revision_requested_by.username', read_only=True, allow_null=True)
     rejected_by_name = serializers.CharField(source='rejected_by.username', read_only=True, allow_null=True)
 
@@ -127,6 +155,8 @@ class InspectionCertificateListSerializer(serializers.ModelSerializer):
             'stock_filled_by', 'stock_filled_by_name', 'stock_filled_at',
             'central_store_filled_by', 'central_store_filled_by_name', 'central_store_filled_at',
             'finance_reviewed_at', 'finance_reviewed_by', 'finance_reviewed_by_name', 'finance_check_date',
+            'completed_at', 'completed_by', 'completed_by_name',
+            'can_act_signed_certificate',
             'revision_requested_by', 'revision_requested_by_name', 'revision_requested_at', 'revision_requested_reason', 'revision_requested_from_stage',
             'rejected_by', 'rejected_by_name', 'rejected_at', 'rejection_reason', 'rejection_stage',
             'created_at', 'updated_at'
@@ -143,6 +173,26 @@ class InspectionCertificateSerializer(serializers.ModelSerializer):
     stock_filled_by_name = serializers.CharField(source='stock_filled_by.username', read_only=True, allow_null=True)
     central_store_filled_by_name = serializers.CharField(source='central_store_filled_by.username', read_only=True, allow_null=True)
     finance_reviewed_by_name = serializers.CharField(source='finance_reviewed_by.username', read_only=True, allow_null=True)
+    completed_by_name = serializers.CharField(source='completed_by.username', read_only=True, allow_null=True)
+    can_act_signed_certificate = serializers.SerializerMethodField()
+
+    def get_can_act_signed_certificate(self, obj):
+        """Whether the requesting user owns stage 5 of this inspection.
+
+        Same rule as InspectionCertificate.can_act_signed_certificate, but the
+        admin lookup is cached on the (shared) serializer context so a list
+        page costs one group query, not one per row.
+        """
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
+            return False
+        is_admin = self.context.get('_stage5_is_admin')
+        if is_admin is None:
+            is_admin = user.is_superuser or user.groups.filter(name='System Admin').exists()
+            self.context['_stage5_is_admin'] = is_admin
+        return is_admin or user.pk in obj.signed_certificate_actor_ids()
+
     revision_requested_by_name = serializers.CharField(source='revision_requested_by.username', read_only=True, allow_null=True)
     rejected_by_name = serializers.CharField(source='rejected_by.username', read_only=True, allow_null=True)
     is_initiated = serializers.BooleanField(write_only=True, required=False, default=False)
@@ -162,6 +212,8 @@ class InspectionCertificateSerializer(serializers.ModelSerializer):
             'stock_filled_by', 'stock_filled_by_name', 'stock_filled_at',
             'central_store_filled_by', 'central_store_filled_by_name', 'central_store_filled_at',
             'finance_reviewed_at', 'finance_reviewed_by', 'finance_reviewed_by_name', 'finance_check_date',
+            'completed_at', 'completed_by', 'completed_by_name',
+            'can_act_signed_certificate',
             'revision_requested_by', 'revision_requested_by_name', 'revision_requested_at', 'revision_requested_reason', 'revision_requested_from_stage',
             'rejected_by', 'rejected_by_name', 'rejected_at', 'rejection_reason', 'rejection_stage',
             'created_at', 'updated_at'
@@ -171,6 +223,7 @@ class InspectionCertificateSerializer(serializers.ModelSerializer):
             'stock_filled_by', 'stock_filled_at',
             'central_store_filled_by', 'central_store_filled_at',
             'finance_reviewed_at', 'finance_reviewed_by',
+            'completed_at', 'completed_by',
             'revision_requested_by', 'revision_requested_at', 'revision_requested_reason', 'revision_requested_from_stage',
             'rejected_by', 'rejected_at', 'rejection_reason', 'rejection_stage',
             'created_at', 'updated_at'

@@ -67,10 +67,18 @@ function locationTypeChipClass(type: string) {
 
 function LocationTypeChips({ location }: { location: LocationRecord }) {
   const baseType = locationTypeLabel(location.location_type);
-  // If the location is a store, the "Store" identity trumps its physical
-  // type (e.g. "Other"). A room is also almost always just a physical
-  // space, so we don't need to double-tag it. Show a single, unambiguous chip.
-  if (location.is_store) {
+  // location_type and is_store are orthogonal: the first is what kind of
+  // place this is, the second is whether it holds stock. A Department
+  // ticked as an inventory store is both, so showing only "Store" hid the
+  // fact that it is a Department and contradicted the list grouping, which
+  // goes by location_type.
+  //
+  // The two are only collapsed when the type adds nothing: STORE would
+  // repeat the marker, and OTHER says nothing worth the space.
+  const typeIsRedundant =
+    location.location_type === "STORE" || location.location_type === "OTHER";
+
+  if (location.is_store && typeIsRedundant) {
     return (
       <span className="location-type-chips">
         <span className="chip chip-store">Store</span>
@@ -80,6 +88,7 @@ function LocationTypeChips({ location }: { location: LocationRecord }) {
   return (
     <span className="location-type-chips">
       <span className={locationTypeChipClass(location.location_type)}>{baseType}</span>
+      {location.is_store ? <span className="chip chip-store">Store</span> : null}
     </span>
   );
 }
@@ -617,17 +626,38 @@ export function LocationListView({ variant, parentId }: LocationListViewProps) {
 
   const handleDelete = useCallback(async (location: LocationRecord) => {
     if (busyAction !== null) return;
+
+    // Sub-locations, stock records and empty stock registers are CASCADE in
+    // the schema, so they can go with the location. Anything with
+    // transactional history is PROTECT and the backend refuses either way —
+    // so rather than guess here, offer the cascade and let it answer.
+    let cascade = false;
     if (location.can_delete === false) {
-      setActionError(deleteBlockedMessage(location.delete_blockers, "This location cannot be deleted because it is linked to existing records."));
+      const blocked = deleteBlockedMessage(
+        location.delete_blockers,
+        "This location cannot be deleted because it is linked to existing records.",
+      );
+      cascade = window.confirm(
+        `Cannot delete ${location.name} on its own:\n\n${blocked}\n\n` +
+        `Delete it together with everything beneath it instead? That removes its ` +
+        `sub-locations, its main store, their stock balances, and any stock register ` +
+        `that has no entries recorded against it.\n\n` +
+        `Anything holding real records — stock entries, inspections, item instances — ` +
+        `will still refuse to be deleted, and nothing will be removed if so.\n\n` +
+        `This cannot be undone.`,
+      );
+      if (!cascade) {
+        setActionError(blocked);
+        return;
+      }
+    } else if (!window.confirm(`Delete ${location.name}? This cannot be undone.`)) {
       return;
     }
-    const confirmed = window.confirm(`Delete ${location.name}? This cannot be undone.`);
-    if (!confirmed) return;
 
     setBusyAction({ kind: "delete", locationId: location.id });
     clearActionError();
     try {
-      await apiFetch(`/api/inventory/locations/${location.id}/`, {
+      await apiFetch(`/api/inventory/locations/${location.id}/${cascade ? "?cascade=true" : ""}`, {
         method: "DELETE",
       });
       setLocations(prev => prev.filter(item => item.id !== location.id));
@@ -736,6 +766,29 @@ export function LocationListView({ variant, parentId }: LocationListViewProps) {
     pageEnd,
     setPage,
   } = useClientPagination(filteredLocations, LOCATIONS_PAGE_SIZE, [search, typeFilter, statusFilter, selectedParentId]);
+
+  // Stores and departments were listed together, so a store read as just
+  // another department. Group the page by type, stores first, then the rest
+  // alphabetically. Only kicks in when the page actually holds more than one
+  // type — a single header above a uniform list is noise.
+  const locationGroups = useMemo(() => {
+    const byType = new Map<string, LocationRecord[]>();
+    for (const location of pagedLocations) {
+      const key = location.location_type;
+      const bucket = byType.get(key);
+      if (bucket) bucket.push(location);
+      else byType.set(key, [location]);
+    }
+    if (byType.size < 2) return null;
+    return [...byType.entries()]
+      .map(([type, items]) => ({ type, label: locationTypeLabel(type), items }))
+      .sort((a, b) => {
+        // Stores pinned to the top; everything else by label.
+        if (a.type === "STORE" && b.type !== "STORE") return -1;
+        if (b.type === "STORE" && a.type !== "STORE") return 1;
+        return a.label.localeCompare(b.label);
+      });
+  }, [pagedLocations]);
 
   const locationListControls = useCopilotListControls({
     entity: isChildrenView ? "sub_location" : "location",
@@ -1065,20 +1118,30 @@ export function LocationListView({ variant, parentId }: LocationListViewProps) {
                       </td>
                     </tr>
                   ) : (
-                    pagedLocations.map(location => (
-                      <LocationRow
-                        key={location.id}
-                        location={location}
-                        canChange={canChangeLocation}
-                        canDelete={canDeleteLocation && location.can_delete !== false}
-                        pageBusy={pageBusy}
-                        deleteBusy={deleteBusyLocationId === location.id}
-                        depth={(location as LocationRecord & { _depth?: number })._depth ?? 0}
-                        onOpen={openLocation ? () => openLocation(location) : undefined}
-                        onEdit={() => setEditingLocation(location)}
-                        onDelete={canDeleteLocation && location.can_delete !== false ? () => handleDelete(location) : undefined}
-                      />
-                    ))
+                    (locationGroups ?? [{ type: "__all__", label: "", items: pagedLocations }]).flatMap(group => [
+                      group.label ? (
+                        <tr key={`group-${group.type}`} className="row-group-head">
+                          <td colSpan={7}>
+                            <span>{group.label}</span>
+                            <span className="mono">{group.items.length}</span>
+                          </td>
+                        </tr>
+                      ) : null,
+                      ...group.items.map(location => (
+                        <LocationRow
+                          key={location.id}
+                          location={location}
+                          canChange={canChangeLocation}
+                          canDelete={canDeleteLocation && location.can_delete !== false}
+                          pageBusy={pageBusy}
+                          deleteBusy={deleteBusyLocationId === location.id}
+                          depth={(location as LocationRecord & { _depth?: number })._depth ?? 0}
+                          onOpen={openLocation ? () => openLocation(location) : undefined}
+                          onEdit={() => setEditingLocation(location)}
+                          onDelete={canDeleteLocation && location.can_delete !== false ? () => handleDelete(location) : undefined}
+                        />
+                      )),
+                    ])
                   )}
                 </tbody>
               </table>
@@ -1092,20 +1155,32 @@ export function LocationListView({ variant, parentId }: LocationListViewProps) {
             />
           </div>
         ) : filteredLocations.length > 0 ? (
-          <div className="users-grid">
-            {pagedLocations.map(location => (
-              <LocationCard
-                key={location.id}
-                location={location}
-                canChange={canChangeLocation}
-                canDelete={canDeleteLocation && location.can_delete !== false}
-                pageBusy={pageBusy}
-                deleteBusy={deleteBusyLocationId === location.id}
-                depth={(location as LocationRecord & { _depth?: number })._depth ?? 0}
-                onOpen={openLocation ? () => openLocation(location) : undefined}
-                onEdit={() => setEditingLocation(location)}
-                onDelete={() => handleDelete(location)}
-              />
+          <div className="location-grid-groups">
+            {(locationGroups ?? [{ type: "__all__", label: "", items: pagedLocations }]).map(group => (
+              <section key={group.type}>
+                {group.label ? (
+                  <div className="grid-group-head">
+                    <span>{group.label}</span>
+                    <span className="mono">{group.items.length}</span>
+                  </div>
+                ) : null}
+                <div className="users-grid">
+                  {group.items.map(location => (
+                    <LocationCard
+                      key={location.id}
+                      location={location}
+                      canChange={canChangeLocation}
+                      canDelete={canDeleteLocation && location.can_delete !== false}
+                      pageBusy={pageBusy}
+                      deleteBusy={deleteBusyLocationId === location.id}
+                      depth={(location as LocationRecord & { _depth?: number })._depth ?? 0}
+                      onOpen={openLocation ? () => openLocation(location) : undefined}
+                      onEdit={() => setEditingLocation(location)}
+                      onDelete={() => handleDelete(location)}
+                    />
+                  ))}
+                </div>
+              </section>
             ))}
           </div>
         ) : (

@@ -335,6 +335,7 @@ _INSPECTION_STAGE_FORM_IDS = {
     InspectionStage.STOCK_DETAILS: "inspection_detail_{id}_stock_details",
     InspectionStage.CENTRAL_REGISTER: "inspection_detail_{id}_central_register",
     InspectionStage.FINANCE_REVIEW: "inspection_detail_{id}_finance_review",
+    InspectionStage.SIGNED_CERTIFICATE: "inspection_detail_{id}_signed_certificate",
 }
 
 
@@ -487,6 +488,26 @@ def notify_inspection_submitted_to_finance_review(inspection: InspectionCertific
             # Finance review is a review step rather than a stage to fill,
             # so the proactive card should offer "review the record", not
             # "fill the next stage".
+            suggested_intent="review_record",
+            intent_target=_inspection_intent_target(inspection),
+        ),
+    )
+
+
+def notify_inspection_awaiting_signed_certificate(inspection: InspectionCertificate, actor: User | None) -> NotificationEvent | None:
+    return create_notification_event(
+        module="inspections",
+        kind="inspection.awaiting_signed_certificate",
+        severity=NotificationSeverity.WARNING,
+        title=f"Inspection {inspection.contract_no} needs its signed certificate",
+        message=f"{inspection.contract_no} passed Finance Review. Upload the signed Inspection Certificate to complete it.",
+        users=list(User.objects.filter(pk__in=inspection.signed_certificate_actor_ids(), is_active=True)),
+        href=f"/inspections/{inspection.id}",
+        entity_type="inspection",
+        entity_id=inspection.id,
+        actor=actor,
+        metadata=_with_intent(
+            _inspection_notification_metadata(inspection),
             suggested_intent="review_record",
             intent_target=_inspection_intent_target(inspection),
         ),
@@ -823,6 +844,24 @@ def build_user_alerts(user: User) -> list[dict[str, object]]:
                     count=finance_count,
                     meta={"stage": InspectionStage.FINANCE_REVIEW},
                 ))
+
+    # Stage 5 belongs to whoever initiated the inspection or entered its
+    # stock details (admins see all), not to a role permission.
+    signed_scope = InspectionCertificate.objects.filter(stage=InspectionStage.SIGNED_CERTIFICATE)
+    if not user.is_superuser and not user.groups.filter(name="System Admin").exists():
+        signed_scope = signed_scope.filter(Q(initiated_by=user) | Q(stock_filled_by=user))
+    signed_count = signed_scope.count()
+    if signed_count:
+        alerts.append(AlertRecord(
+            key="inspections-signed-certificate",
+            module="inspections",
+            severity=NotificationSeverity.WARNING,
+            title="Inspection certificates waiting for the signed copy",
+            message=f"{signed_count} inspection certificate{'s' if signed_count != 1 else ''} passed Finance Review and need the signed certificate uploaded.",
+            href="/inspections?stage=SIGNED_CERTIFICATE",
+            count=signed_count,
+            meta={"stage": InspectionStage.SIGNED_CERTIFICATE},
+        ))
 
     if user_has_perm(user, "inventory.acknowledge_stockentry"):
         ack_scope = _location_access_scope(user)

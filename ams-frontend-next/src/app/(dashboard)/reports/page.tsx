@@ -9,6 +9,7 @@ import { formatStockEntryKind, type EntryType } from "@/lib/stockEntryLabels";
 import { useAuth } from "@/contexts/AuthContext";
 import { ADMIN_PERMISSIONS } from "@/lib/adminPermissions";
 import styles from "./reports.module.css";
+import { reportMonogram } from "@/lib/reportMonogram";
 import { Button } from "@/components/ui/button";
 
 
@@ -1091,7 +1092,7 @@ function buildProcurementTraceSteps(certificate: InspectionCertificate, item: In
   const stockEvidence = item.stock_register_name || item.stock_register_no
     ? `Stock register ${item.stock_register_name ?? item.stock_register_no}`
     : certificate.central_store_filled_at && certificate.status === "COMPLETED"
-      ? "Not required separately; completed through central register workflow"
+      ? "Not required separately; completed through central store workflow"
       : "Awaiting stock register evidence";
   const stockStep = traceStep(
     "Stock details recorded",
@@ -1107,8 +1108,8 @@ function buildProcurementTraceSteps(certificate: InspectionCertificate, item: In
   const centralEvidence = item.central_register_name || item.central_register_no
     ? `Central register ${item.central_register_name ?? item.central_register_no}`
     : certificate.central_store_filled_at
-      ? "Central register stage completed"
-      : "Awaiting central register evidence";
+      ? "Central Store stage completed"
+      : "Awaiting Central Store evidence";
   const financeEvidence = item.capitalization_cost || item.capitalization_date
     ? `Capitalization ${item.capitalization_cost ? fmtMoney(item.capitalization_cost) : "-"} on ${item.capitalization_date ?? "-"}`
     : certificate.finance_reviewed_at
@@ -1119,7 +1120,7 @@ function buildProcurementTraceSteps(certificate: InspectionCertificate, item: In
     traceStep("Certificate created", certificate.created_at, certificate.initiated_by_name, `Contract ${certificate.contract_no}`),
     traceStep("Inspection initiated", certificate.initiated_at, certificate.initiated_by_name, certificate.stage === "DRAFT" ? "Still in draft" : "Workflow started"),
     stockStep,
-    traceStep("Central register recorded", certificate.central_store_filled_at, certificate.central_store_filled_by_name, centralEvidence),
+    traceStep("Central Store recorded", certificate.central_store_filled_at, certificate.central_store_filled_by_name, centralEvidence),
     traceStep("Finance reviewed", certificate.finance_reviewed_at, certificate.finance_reviewed_by_name, financeEvidence),
   ];
 
@@ -1916,10 +1917,12 @@ export default function ReportsPage() {
         <div className={catalogCollapsed ? `${styles.workspace} ${styles.catalogIsCollapsed}` : styles.workspace}>
           <aside className={styles.catalog}>
             <div className={styles.catalogHead}>
-              <div>
-                <div className="eyebrow">Report Catalog</div>
-                {!catalogCollapsed ? <span>{REPORTS.length} reports</span> : null}
-              </div>
+              {!catalogCollapsed ? (
+                <div>
+                  <div className="eyebrow">Report Catalog</div>
+                  <span>{REPORTS.length} reports</span>
+                </div>
+              ) : null}
               <Button
                 type="button"
                 variant="outline" size="icon-xs"
@@ -1932,15 +1935,22 @@ export default function ReportsPage() {
             </div>
             {catalogCollapsed ? (
               <div className={styles.catalogCollapsedList}>
-                {REPORTS.map(report => (
-                  <button
-                    key={report.id}
-                    type="button"
-                    className={report.id === selectedId ? styles.catalogDotActive : styles.catalogDot}
-                    onClick={() => setSelectedId(report.id)}
-                    title={report.title}
-                    aria-label={report.title}
-                  />
+                {visibleGroups.map(group => (
+                  <div key={group} className={styles.catalogRailGroup} role="group" aria-label={FAMILY_LABELS[group]}>
+                    {groupedReports[group].map(report => (
+                      <button
+                        key={report.id}
+                        type="button"
+                        className={report.id === selectedId ? styles.catalogTileActive : styles.catalogTile}
+                        onClick={() => setSelectedId(report.id)}
+                        title={report.title}
+                        aria-label={report.title}
+                        aria-current={report.id === selectedId ? "true" : undefined}
+                      >
+                        {reportMonogram(report.title)}
+                      </button>
+                    ))}
+                  </div>
                 ))}
               </div>
             ) : (

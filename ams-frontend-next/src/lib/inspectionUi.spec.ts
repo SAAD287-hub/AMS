@@ -15,6 +15,8 @@ import {
   getInspectionValueTotals,
   getInspectionWorkflowContract,
   getInspectionWorkflowSteps,
+  getSignedCertificates,
+  hasSignedCertificate,
   requiresDepartmentalStockStage,
 } from "./inspectionUi";
 
@@ -29,7 +31,7 @@ describe("inspection UI helpers", () => {
   });
 
   it("labels root-level create submission as central register", () => {
-    expect(getCreateInspectionSubmitLabel(0)).toBe("Submit to Central Register");
+    expect(getCreateInspectionSubmitLabel(0)).toBe("Submit to Central Store");
     expect(getCreateInspectionSubmitLabel(2)).toBe("Submit to Stock Details");
     expect(getCreateInspectionSubmitLabel(null)).toBe("Submit to Stock Details");
   });
@@ -46,6 +48,7 @@ describe("inspection UI helpers", () => {
       ["STOCK_DETAILS", "current"],
       ["CENTRAL_REGISTER", "upcoming"],
       ["FINANCE_REVIEW", "upcoming"],
+      ["SIGNED_CERTIFICATE", "upcoming"],
       ["COMPLETED", "upcoming"],
     ]);
   });
@@ -61,6 +64,7 @@ describe("inspection UI helpers", () => {
       ["DRAFT", "complete"],
       ["CENTRAL_REGISTER", "current"],
       ["FINANCE_REVIEW", "upcoming"],
+      ["SIGNED_CERTIFICATE", "upcoming"],
       ["COMPLETED", "upcoming"],
     ]);
   });
@@ -77,6 +81,7 @@ describe("inspection UI helpers", () => {
       ["STOCK_DETAILS", "complete"],
       ["CENTRAL_REGISTER", "complete"],
       ["FINANCE_REVIEW", "rejected"],
+      ["SIGNED_CERTIFICATE", "upcoming"],
       ["COMPLETED", "upcoming"],
     ]);
   });
@@ -128,6 +133,12 @@ describe("inspection UI helpers", () => {
         activityAt: null,
       },
       {
+        key: "SIGNED_CERTIFICATE",
+        state: "upcoming",
+        ownerLabel: "Signed certificate pending",
+        activityAt: null,
+      },
+      {
         key: "COMPLETED",
         state: "upcoming",
         ownerLabel: "Pending finalization",
@@ -156,12 +167,15 @@ describe("inspection UI helpers", () => {
         finance_reviewed_by_name: "Nida Qureshi",
         finance_reviewed_by: 13,
         finance_reviewed_at: "2026-04-26T22:20:00Z",
+        completed_by_name: "Bilal Ahmed",
+        completed_by: 21,
+        completed_at: "2026-04-27T09:00:00Z",
       } as any).at(-1),
     ).toMatchObject({
       key: "COMPLETED",
       state: "current",
-      ownerLabel: "Nida Qureshi",
-      activityAt: "2026-04-26T22:20:00Z",
+      ownerLabel: "Bilal Ahmed",
+      activityAt: "2026-04-27T09:00:00Z",
     });
   });
 
@@ -170,6 +184,7 @@ describe("inspection UI helpers", () => {
   });
 
   it("maps workflow returns to the correct previous stage for departmental and root inspections", () => {
+    expect(getInspectionPreviousStage({ stage: "SIGNED_CERTIFICATE", department_hierarchy_level: 2 })).toBe("FINANCE_REVIEW");
     expect(getInspectionPreviousStage({ stage: "FINANCE_REVIEW", department_hierarchy_level: 2 })).toBe("CENTRAL_REGISTER");
     expect(getInspectionPreviousStage({ stage: "CENTRAL_REGISTER", department_hierarchy_level: 2 })).toBe("STOCK_DETAILS");
     expect(getInspectionPreviousStage({ stage: "CENTRAL_REGISTER", department_hierarchy_level: 0 })).toBe("DRAFT");
@@ -178,7 +193,8 @@ describe("inspection UI helpers", () => {
   });
 
   it("builds return button labels from the previous workflow step", () => {
-    expect(getInspectionReturnActionLabel({ stage: "FINANCE_REVIEW", department_hierarchy_level: 2 })).toBe("Return to Central Register");
+    expect(getInspectionReturnActionLabel({ stage: "SIGNED_CERTIFICATE", department_hierarchy_level: 2 })).toBe("Return to Finance Review");
+    expect(getInspectionReturnActionLabel({ stage: "FINANCE_REVIEW", department_hierarchy_level: 2 })).toBe("Return to Central Store");
     expect(getInspectionReturnActionLabel({ stage: "CENTRAL_REGISTER", department_hierarchy_level: 0 })).toBe("Return to Draft");
   });
 
@@ -581,4 +597,95 @@ describe("inspection UI helpers", () => {
     expect(entries.find(entry => entry.key === "rejected")?.actor).toBe("admin");
   });
 
+});
+
+describe("signed inspection certificate", () => {
+  const supporting = { id: 1, file: "/m/invoice.pdf", label: "invoice.pdf", doc_type: "SUPPORTING" as const, uploaded_at: "2026-11-01T10:00:00Z" };
+  const signedOld = { id: 2, file: "/m/signed-a.pdf", label: "signed-a.pdf", doc_type: "SIGNED_CERTIFICATE" as const, uploaded_at: "2026-11-02T10:00:00Z" };
+  const signedNew = { id: 3, file: "/m/signed-b.pdf", label: "signed-b.pdf", doc_type: "SIGNED_CERTIFICATE" as const, uploaded_at: "2026-11-03T10:00:00Z" };
+
+  it("does not count a supporting document as the signed certificate", () => {
+    expect(hasSignedCertificate({ documents: [supporting] })).toBe(false);
+    expect(hasSignedCertificate({ documents: [] })).toBe(false);
+    // list payloads carry no documents at all
+    expect(hasSignedCertificate({})).toBe(false);
+  });
+
+  it("returns signed certificates newest first", () => {
+    expect(
+      getSignedCertificates({ documents: [signedOld, supporting, signedNew] }).map(d => d.id),
+    ).toEqual([3, 2]);
+  });
+
+  const atStageFive = (documents: unknown[]) => ({
+    department_hierarchy_level: 2,
+    stage: "SIGNED_CERTIFICATE",
+    rejection_stage: null,
+    created_at: "2026-11-01T10:00:00Z",
+    updated_at: "2026-11-03T10:00:00Z",
+    initiated_at: "2026-11-01T10:05:00Z",
+    initiated_by_name: "Ayesha Khan",
+    initiated_by: 1,
+    stock_filled_by_name: "Saad Ahmed",
+    stock_filled_by: 9,
+    stock_filled_at: "2026-11-01T12:00:00Z",
+    central_store_filled_by_name: "Mr Asad",
+    central_store_filled_by: 4,
+    central_store_filled_at: "2026-11-02T09:00:00Z",
+    finance_reviewed_by_name: "Mr Ali",
+    finance_reviewed_by: 5,
+    finance_reviewed_at: "2026-11-02T15:00:00Z",
+    documents,
+  }) as any;
+
+  it("puts the signed certificate after finance review as its own step", () => {
+    const steps = getInspectionWorkflowSteps(atStageFive([]));
+    expect(steps.map(step => [step.key, step.state])).toEqual([
+      ["DRAFT", "complete"],
+      ["STOCK_DETAILS", "complete"],
+      ["CENTRAL_REGISTER", "complete"],
+      ["FINANCE_REVIEW", "complete"],
+      ["SIGNED_CERTIFICATE", "current"],
+      ["COMPLETED", "upcoming"],
+    ]);
+  });
+
+  it("tells the user stage 5 is waiting on the signed certificate", () => {
+    const stage = getInspectionWorkflowSteps(atStageFive([supporting])).find(step => step.key === "SIGNED_CERTIFICATE");
+    expect(stage?.ownerLabel).toBe("Awaiting signed certificate");
+  });
+
+  it("credits the uploader once the certificate is on file", () => {
+    const stage = getInspectionWorkflowSteps(
+      atStageFive([{ ...signedNew, uploaded_by_name: "Mr Ali" }]),
+    ).find(step => step.key === "SIGNED_CERTIFICATE");
+    expect(stage?.ownerLabel).toBe("Mr Ali");
+    expect(stage?.activityAt).toBe(signedNew.uploaded_at);
+  });
+
+  it("ignores a copy signed before finance re-approved the certificate", () => {
+    const reapproved = { finance_reviewed_at: "2026-11-02T12:00:00Z" };
+    expect(hasSignedCertificate({ ...reapproved, documents: [signedOld] })).toBe(false);
+    expect(hasSignedCertificate({ ...reapproved, documents: [signedOld, signedNew] })).toBe(true);
+    // superseded copies are still listed for the record
+    expect(getSignedCertificates({ ...reapproved, documents: [signedOld, signedNew] })).toHaveLength(2);
+  });
+
+  it("does not show a finished pre-stage-5 inspection as waiting for a signature", () => {
+    const legacy = {
+      ...atStageFive([supporting]),
+      stage: "COMPLETED",
+      status: "COMPLETED",
+      completed_by_name: "Mr Ali",
+      completed_by: 5,
+      completed_at: "2026-11-02T15:00:00Z",
+    };
+    const stage = getInspectionWorkflowSteps(legacy).find(step => step.key === "SIGNED_CERTIFICATE");
+    expect(stage?.state).toBe("complete");
+    expect(stage?.ownerLabel).toBe("Mr Ali");
+
+    const entry = getInspectionAuditEntries(legacy).find(e => e.key === "signed_certificate");
+    expect(entry?.note).toBe("Completed before the signed-certificate step");
+    expect(entry?.tone).toBe("default");
+  });
 });

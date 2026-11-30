@@ -6,17 +6,26 @@ from django.db import transaction, models
 from .utils import ScopedViewSetMixin
 from .distribution_views import build_hierarchical_distribution
 from ..models.category_model import CategoryType, TrackingType
-from ..models.inspection_model import InspectionCertificate, InspectionItem, InspectionStage
+from ..models.inspection_model import (
+    InspectionCertificate,
+    InspectionDocument,
+    InspectionDocumentType,
+    InspectionItem,
+    InspectionStage,
+)
 from ..models.stock_register_model import StockRegister
 from ..models.batch_model import ItemBatch
 from ..models.item_model import Item
+from rest_framework.exceptions import ValidationError as DRFValidationError
 from ..serializers.inspection_serializer import (
     InspectionCertificateListSerializer,
     InspectionCertificateSerializer,
     InspectionItemSerializer,
+    validate_uploaded_file,
 )
 from ams.permissions import StrictDjangoModelPermissions
 from notifications.services import (
+    notify_inspection_awaiting_signed_certificate,
     notify_inspection_completed,
     notify_inspection_initiated,
     notify_inspection_rejected,
@@ -26,6 +35,8 @@ from notifications.services import (
 
 
 def previous_stage_for_inspection(instance: InspectionCertificate):
+    if instance.stage == InspectionStage.SIGNED_CERTIFICATE:
+        return InspectionStage.FINANCE_REVIEW
     if instance.stage == InspectionStage.FINANCE_REVIEW:
         return InspectionStage.CENTRAL_REGISTER
     if instance.stage == InspectionStage.CENTRAL_REGISTER:
@@ -156,6 +167,9 @@ def auto_assign_perishable_batch_numbers(instance: InspectionCertificate):
         inspection_item.save(update_fields=['batch_number'])
 
 
+STAGE_FIVE_ACTIONS = {'signed_certificate', 'complete', 'return_to_previous_stage'}
+
+
 class InspectionWorkflowPermissions(StrictDjangoModelPermissions):
     """Allow inspection stage permissions to drive inspection workflow actions."""
 
@@ -177,13 +191,22 @@ class InspectionWorkflowPermissions(StrictDjangoModelPermissions):
             if user.has_perm('inventory.initiate_inspection'):
                 return True
 
+        # Stage 5 is owned by a person (the initiator / stock-details filler)
+        # or an admin, not by a role permission. Let those actions through to
+        # the view, which enforces InspectionCertificate.can_act_signed_certificate
+        # on the object; get_queryset still limits which objects are reachable.
+        if request.method == 'POST' and action_name in STAGE_FIVE_ACTIONS:
+            pk = getattr(view, 'kwargs', {}).get(getattr(view, 'lookup_url_kwarg', None) or view.lookup_field)
+            if pk and view.get_queryset().filter(pk=pk, stage=InspectionStage.SIGNED_CERTIFICATE).exists():
+                return True
+
         return super().has_permission(request, view)
 
 
 class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     queryset = InspectionCertificate.objects.all().select_related(
         'department', 'initiated_by', 'stock_filled_by',
-        'central_store_filled_by', 'finance_reviewed_by', 'revision_requested_by', 'rejected_by'
+        'central_store_filled_by', 'finance_reviewed_by', 'completed_by', 'revision_requested_by', 'rejected_by'
     ).prefetch_related(
         models.Prefetch(
             'items',
@@ -196,7 +219,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
                 'depreciation_asset_class',
             ),
         ),
-        'documents',
+        models.Prefetch('documents', queryset=InspectionDocument.objects.select_related('uploaded_by')),
         'stock_entries',
     )
     serializer_class = InspectionCertificateSerializer
@@ -238,7 +261,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         if getattr(self, 'action', None) == 'list':
             queryset = queryset.prefetch_related(None).select_related(
                 'department', 'initiated_by', 'stock_filled_by',
-                'central_store_filled_by', 'finance_reviewed_by',
+                'central_store_filled_by', 'finance_reviewed_by', 'completed_by',
                 'revision_requested_by', 'rejected_by',
             )
         user = self.request.user
@@ -416,42 +439,124 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
             return Response(self.get_serializer(instance).data)
 
     @action(detail=True, methods=['post'])
-    def complete(self, request, pk=None):
+    def submit_to_signed_certificate(self, request, pk=None):
+        """Finance approval: FINANCE_REVIEW -> SIGNED_CERTIFICATE (stage 5).
+
+        Every register/stock check that used to gate completion runs here,
+        because this is the last point anyone can still edit the line items.
+        Stage 5 only collects the signed certificate and closes the record.
+        """
         with transaction.atomic():
             instance = self.get_object()
             if not request.user.has_perm('inventory.review_finance'):
-                return Response({'detail': 'You do not have permission to complete finance reviews.'}, status=status.HTTP_403_FORBIDDEN)
+                return Response({'detail': 'You do not have permission to approve finance reviews.'}, status=status.HTTP_403_FORBIDDEN)
 
             if instance.stage != InspectionStage.FINANCE_REVIEW:
-                return Response({'detail': f'Cannot transition from {instance.stage} to COMPLETED.'}, status=status.HTTP_400_BAD_REQUEST)
-            
-            # Final Validation: Ensure Central Register info is present
+                return Response({'detail': f'Cannot transition from {instance.stage} to SIGNED_CERTIFICATE.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            # Read-only checks first: a 400 returned from inside this atomic
+            # block does not roll back, so nothing may be written before them.
             if instance.items.filter(accepted_quantity__gt=0).filter(
-                models.Q(central_register__isnull=True) | 
-                models.Q(central_register_page_no__isnull=True) | 
+                models.Q(central_register__isnull=True) |
+                models.Q(central_register_page_no__isnull=True) |
                 models.Q(central_register_page_no='')
             ).exists():
-                 return Response({'detail': 'All accepted items must have Central Register and Page Number recorded before completion.'}, status=status.HTTP_400_BAD_REQUEST)
+                return Response({'detail': 'All accepted items must have Central Register and Page Number recorded before finance approval.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            if instance.department.hierarchy_level != 0:
+                if instance.items.filter(accepted_quantity__gt=0).filter(
+                    models.Q(stock_register__isnull=True) |
+                    models.Q(stock_register_page_no__isnull=True) |
+                    models.Q(stock_register_page_no='')
+                ).exists():
+                    return Response({'detail': 'All accepted items must have Departmental Stock Register and Page Number recorded before finance approval.'}, status=status.HTTP_400_BAD_REQUEST)
 
             auto_assign_perishable_batch_numbers(instance)
 
-            # Final Validation: Ensure Stage 2 info is present if not Main University
-            if instance.department.hierarchy_level != 0:
-                if instance.items.filter(accepted_quantity__gt=0).filter(
-                    models.Q(stock_register__isnull=True) | 
-                    models.Q(stock_register_page_no__isnull=True) | 
-                    models.Q(stock_register_page_no='')
-                ).exists():
-                    return Response({'detail': 'All accepted items must have Departmental Stock Register and Page Number recorded before completion.'}, status=status.HTTP_400_BAD_REQUEST)
-            
             if not instance.finance_check_date:
                 instance.finance_check_date = timezone.localdate()
+
+            instance.stage = InspectionStage.SIGNED_CERTIFICATE
+            instance.finance_reviewed_by = request.user
+            instance.finance_reviewed_at = timezone.now()
+            instance.save()
+            transaction.on_commit(lambda: notify_inspection_awaiting_signed_certificate(instance, request.user))
+            return Response(self.get_serializer(instance).data)
+
+    @action(detail=True, methods=['post'], url_path='signed-certificate')
+    def signed_certificate(self, request, pk=None):
+        """Attach the signed Inspection Certificate (stage 5).
+
+        Re-uploading keeps the earlier copies rather than overwriting them: a
+        corrected certificate should not silently erase the one it replaces.
+        """
+        with transaction.atomic():
+            instance = self.get_object()
+
+            if not instance.can_act_signed_certificate(request.user):
+                return Response(
+                    {'detail': 'Only the person who initiated this inspection or entered its stock details, or an admin, can upload the signed Inspection Certificate.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            if instance.stage != InspectionStage.SIGNED_CERTIFICATE:
+                return Response(
+                    {'detail': 'The signed Inspection Certificate can only be uploaded once finance review is approved.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            uploaded = request.FILES.get('file')
+            if not uploaded:
+                return Response({'detail': 'No file was supplied.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            try:
+                validate_uploaded_file(uploaded)
+            except DRFValidationError as exc:
+                return Response({'detail': exc.detail}, status=status.HTTP_400_BAD_REQUEST)
+
+            label = str(request.data.get('label') or '').strip() or uploaded.name
+            InspectionDocument.objects.create(
+                inspection_certificate=instance,
+                file=uploaded,
+                label=label,
+                doc_type=InspectionDocumentType.SIGNED_CERTIFICATE,
+                uploaded_by=request.user,
+            )
+
+            instance.refresh_from_db()
+            return Response(self.get_serializer(instance).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=['post'])
+    def complete(self, request, pk=None):
+        """Stage 5 -> COMPLETED. Requires the signed certificate on file."""
+        with transaction.atomic():
+            instance = self.get_object()
+            if not instance.can_act_signed_certificate(request.user):
+                return Response(
+                    {'detail': 'Only the person who initiated this inspection or entered its stock details, or an admin, can complete it.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
+
+            if instance.stage != InspectionStage.SIGNED_CERTIFICATE:
+                return Response({'detail': f'Cannot transition from {instance.stage} to COMPLETED.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            # Only a certificate uploaded after the *current* finance approval
+            # counts. If the inspection was returned to finance and the figures
+            # changed, a copy signed for the old figures must not close it.
+            signed = instance.documents.filter(doc_type=InspectionDocumentType.SIGNED_CERTIFICATE)
+            if instance.finance_reviewed_at:
+                signed = signed.filter(uploaded_at__gte=instance.finance_reviewed_at)
+            if not signed.exists():
+                return Response(
+                    {'detail': 'Upload the signed Inspection Certificate before completing this inspection.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
             finalize_provisional_items_for_completion(instance)
             instance.stage = InspectionStage.COMPLETED
             instance.status = 'COMPLETED'
-            instance.finance_reviewed_by = request.user
-            instance.finance_reviewed_at = timezone.now()
+            instance.completed_by = request.user
+            instance.completed_at = timezone.now()
             instance.save()
             transaction.on_commit(lambda: notify_inspection_completed(instance, request.user))
             return Response(self.get_serializer(instance).data)
@@ -468,6 +573,9 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
             if not target_stage:
                 return Response({'detail': 'This inspection cannot be returned to a previous stage.'}, status=status.HTTP_400_BAD_REQUEST)
 
+            if instance.stage == InspectionStage.SIGNED_CERTIFICATE and not instance.can_act_signed_certificate(request.user):
+                return Response({'detail': 'Only the person who initiated this inspection or entered its stock details, or an admin, can return it from this stage.'}, status=status.HTTP_403_FORBIDDEN)
+
             if instance.stage == InspectionStage.FINANCE_REVIEW and not request.user.has_perm('inventory.review_finance'):
                 return Response({'detail': 'You do not have permission to return finance reviews.'}, status=status.HTTP_403_FORBIDDEN)
 
@@ -477,7 +585,11 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
             if instance.stage == InspectionStage.STOCK_DETAILS and not request.user.has_perm('inventory.fill_stock_details'):
                 return Response({'detail': 'You do not have permission to return stock-detail inspections.'}, status=status.HTTP_403_FORBIDDEN)
 
-            if instance.stage == InspectionStage.FINANCE_REVIEW:
+            if instance.stage == InspectionStage.SIGNED_CERTIFICATE:
+                # Back to finance for another look; the approval is undone.
+                instance.finance_reviewed_by = None
+                instance.finance_reviewed_at = None
+            elif instance.stage == InspectionStage.FINANCE_REVIEW:
                 instance.finance_reviewed_by = None
                 instance.finance_reviewed_at = None
                 instance.central_store_filled_by = None

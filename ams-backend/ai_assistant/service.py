@@ -59,7 +59,12 @@ def _import_openrouter_model() -> Any:
         temperature=0,
         max_tokens=1800,
         api_key=api_key,
-        timeout=30,
+        # MILLISECONDS. ChatOpenRouter maps this straight onto the SDK's
+        # timeout_ms, so the previous `timeout=30` gave every request 30ms to
+        # complete. Each one failed instantly and the SDK's backoff kept
+        # retrying for max_retries * 150s, so the assistant simply hung
+        # instead of answering.
+        timeout=30_000,
         max_retries=1,
     )
 
@@ -128,52 +133,19 @@ class InventoryAssistantService:
         sql_result = self._sql_agent.invoke({"messages": conversation}, config={'recursion_limit': 16})
         return self._extract_text_answer(sql_result)
 
-    def stream_openui_response(self, *, message: str, sql_answer: str):
-        prompt = (
-            "You are rendering a database-backed AMS assistant answer as OpenUI Lang for a narrow side panel.\n"
-            "Output OpenUI Lang only. Do not wrap it in markdown fences. Do not explain the code.\n"
-            "Use only values from the SQL-backed answer. Never invent asset names, counts, codes, statuses, or locations.\n"
-            "Use compact cards, tags, and small tables. Avoid full-screen dashboards or large multi-region layouts.\n"
-            "Always assign one final root expression.\n\n"
-            f"{self._openui_prompt}"
-        )
-        messages = [
-            {"role": "system", "content": prompt},
-            {
-                "role": "user",
-                "content": (
-                    f"User question:\n{message}\n\n"
-                    f"SQL-backed answer:\n{sql_answer}\n\n"
-                    "Render this as compact OpenUI Lang now."
-                ),
-            },
-        ]
-
-        for chunk in self._model.stream(messages):
-            content = getattr(chunk, "content", "")
-            if isinstance(content, str) and content:
-                yield content
-            elif isinstance(content, list):
-                for item in content:
-                    if isinstance(item, dict) and isinstance(item.get("text"), str):
-                        yield item["text"]
-
     def stream_chat_events(self, *, message: str, history: list[dict[str, str]] | None = None):
+        # The reply is the written answer only. This used to make a second LLM
+        # call to render every answer as an OpenUI widget, which showed an
+        # empty "Preview" frame for plain replies (greetings, one-line facts)
+        # and roughly doubled response time.
         yield {"type": "status", "message": "Querying the AMS database"}
         sql_answer = self.answer_sql_question(message=message, history=history)
         yield {"type": "sql_answer", "text": sql_answer, "sql_answer": sql_answer}
-        yield {"type": "status", "message": "Rendering OpenUI"}
-
-        openui_code = ""
-        for delta in self.stream_openui_response(message=message, sql_answer=sql_answer):
-            openui_code += delta
-            yield {"type": "openui_delta", "delta": delta}
-
         yield {
             "type": "final",
-            "mode": "openui" if openui_code.strip() else "text",
+            "mode": "text",
             "text": sql_answer,
-            "openui_code": openui_code.strip() or None,
+            "openui_code": None,
             "sql_answer": sql_answer,
         }
 

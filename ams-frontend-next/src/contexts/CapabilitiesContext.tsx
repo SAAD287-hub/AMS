@@ -15,6 +15,8 @@ export interface InspectionStagesData {
 export interface CapabilitiesResponse {
   modules: Record<string, CapabilityLevel | null>;
   is_superuser: boolean;
+  /** True for superusers and members of the "System Admin" group. */
+  is_system_admin?: boolean;
   manifest: Record<string, CapabilityLevel[]>;
   dependencies?: ModuleDependencies;
   inspection_stages?: InspectionStagesData;
@@ -26,6 +28,11 @@ interface CapabilitiesContextValue {
   dependencies: ModuleDependencies;
   inspectionStages: InspectionStagesData;
   isSuperuser: boolean;
+  /**
+   * Superuser or "System Admin" group member. Gates admin-only surfaces such
+   * as the audit log, which are not tied to a module capability.
+   */
+  isAdmin: boolean;
   isLoading: boolean;
   can: (module: string, level?: CapabilityLevel) => boolean;
   hasInspectionStage: (stage: string) => boolean;
@@ -45,6 +52,7 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
   const [dependencies, setDependencies] = useState<ModuleDependencies>({});
   const [inspectionStages, setInspectionStages] = useState<InspectionStagesData>(EMPTY_STAGES);
   const [isSuperuser, setIsSuperuser] = useState(false);
+  const [isSystemAdmin, setIsSystemAdmin] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
   const load = useCallback(async () => {
@@ -55,12 +63,14 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
       setDependencies(res.dependencies ?? {});
       setInspectionStages(res.inspection_stages ?? EMPTY_STAGES);
       setIsSuperuser(!!res.is_superuser);
+      setIsSystemAdmin(!!res.is_system_admin);
     } catch {
       setModules({});
       setManifest({});
       setDependencies({});
       setInspectionStages(EMPTY_STAGES);
       setIsSuperuser(false);
+      setIsSystemAdmin(false);
     } finally {
       setIsLoading(false);
     }
@@ -73,6 +83,7 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
       setDependencies({});
       setInspectionStages(EMPTY_STAGES);
       setIsSuperuser(false);
+      setIsSystemAdmin(false);
       setIsLoading(false);
       return;
     }
@@ -98,9 +109,11 @@ export function CapabilitiesProvider({ children }: { children: ReactNode }) {
     [inspectionStages, isSuperuser],
   );
 
+  const isAdmin = isSuperuser || isSystemAdmin;
+
   const value = useMemo<CapabilitiesContextValue>(
-    () => ({ modules, manifest, dependencies, inspectionStages, isSuperuser, isLoading, can, hasInspectionStage, refresh: load }),
-    [modules, manifest, dependencies, inspectionStages, isSuperuser, isLoading, can, hasInspectionStage, load],
+    () => ({ modules, manifest, dependencies, inspectionStages, isSuperuser, isAdmin, isLoading, can, hasInspectionStage, refresh: load }),
+    [modules, manifest, dependencies, inspectionStages, isSuperuser, isAdmin, isLoading, can, hasInspectionStage, load],
   );
 
   return <CapabilitiesContext.Provider value={value}>{children}</CapabilitiesContext.Provider>;

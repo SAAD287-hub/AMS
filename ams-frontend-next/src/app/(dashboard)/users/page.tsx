@@ -788,7 +788,7 @@ export default function UsersPage() {
                     <th>Assigned Locations</th>
                     <th>Roles</th>
                     <th>Last Login</th>
-                    <th>Status</th>
+                    <th className="col-status">Status</th>
                     <th style={{ textAlign: "right" }}>Actions</th>
                   </tr>
                 </thead>
@@ -906,7 +906,7 @@ const UserRow = memo(function UserRow({
       <td className="col-login">
         <TimestampCell value={u.last_login} fallback="Never" />
       </td>
-      <td><StatusPill active={u.is_active} /></td>
+      <td className="col-status"><StatusPill active={u.is_active} /></td>
       <td className="col-actions">
         <RowActions
           onEdit={handleEdit}

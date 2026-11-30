@@ -22,6 +22,7 @@ import {
   getInspectionStageRequiredPermission,
   getInspectionStageTransitionPath,
   getInspectionWorkflowContract,
+  canResumeInspectionEditor,
   normalizeInspectionList,
   relTime,
   requiresDepartmentalStockStage,
@@ -51,7 +52,7 @@ describe("stage label and pill maps", () => {
   it("has a human label for every known stage, and nothing extra", () => {
     const stages = [
       "DRAFT", "STOCK_DETAILS", "CENTRAL_REGISTER",
-      "FINANCE_REVIEW", "COMPLETED", "REJECTED",
+      "FINANCE_REVIEW", "SIGNED_CERTIFICATE", "COMPLETED", "REJECTED",
     ];
     expect(Object.keys(INSPECTION_STAGE_LABELS).sort()).toEqual([...stages].sort());
     expect(Object.keys(INSPECTION_STAGE_PILL).sort()).toEqual([...stages].sort());
@@ -91,7 +92,7 @@ describe("requiresDepartmentalStockStage", () => {
 
 describe("getCreateInspectionSubmitLabel", () => {
   it("skips directly to central register for the main university", () => {
-    expect(getCreateInspectionSubmitLabel(0)).toBe("Submit to Central Register");
+    expect(getCreateInspectionSubmitLabel(0)).toBe("Submit to Central Store");
   });
   it("routes through stock details for a department", () => {
     expect(getCreateInspectionSubmitLabel(1)).toBe("Submit to Stock Details");
@@ -129,7 +130,8 @@ describe("getInspectionStageTransitionPath", () => {
     expect(getInspectionStageTransitionPath({ stage: "DRAFT" })).toBe("initiate");
     expect(getInspectionStageTransitionPath({ stage: "STOCK_DETAILS" })).toBe("submit_to_central_register");
     expect(getInspectionStageTransitionPath({ stage: "CENTRAL_REGISTER" })).toBe("submit_to_finance_review");
-    expect(getInspectionStageTransitionPath({ stage: "FINANCE_REVIEW" })).toBe("complete");
+    expect(getInspectionStageTransitionPath({ stage: "FINANCE_REVIEW" })).toBe("submit_to_signed_certificate");
+    expect(getInspectionStageTransitionPath({ stage: "SIGNED_CERTIFICATE" })).toBe("complete");
   });
 
   it("has no transition out of COMPLETED or REJECTED", () => {
@@ -144,6 +146,8 @@ describe("getInspectionStageRequiredPermission", () => {
     expect(getInspectionStageRequiredPermission("STOCK_DETAILS")).toBe("fill_stock_details");
     expect(getInspectionStageRequiredPermission("CENTRAL_REGISTER")).toBe("fill_central_register");
     expect(getInspectionStageRequiredPermission("FINANCE_REVIEW")).toBe("review_finance");
+    // Stage 5 is owned by the initiator / stock-details filler, not a role.
+    expect(getInspectionStageRequiredPermission("SIGNED_CERTIFICATE")).toBeNull();
   });
   it("has no stage permission for terminal stages", () => {
     expect(getInspectionStageRequiredPermission("COMPLETED")).toBeNull();
@@ -280,5 +284,28 @@ describe("relTime", () => {
     const rendered = relTime("2026-04-02T12:00:00.000Z");
     expect(rendered).toMatch(/Apr/);
     expect(rendered).toMatch(/\d{2}/);
+  });
+});
+
+describe("Signed Certificate stage is owned by a person, not a role", () => {
+  const allStages = () => true;
+
+  it("lets only the server-approved owner act, whatever roles they hold", () => {
+    expect(canResumeInspectionEditor({ stage: "SIGNED_CERTIFICATE", can_act_signed_certificate: true }, false, () => false)).toBe(true);
+    expect(canResumeInspectionEditor({ stage: "SIGNED_CERTIFICATE", can_act_signed_certificate: false }, true, allStages)).toBe(false);
+    expect(canResumeInspectionEditor({ stage: "SIGNED_CERTIFICATE" }, true, allStages)).toBe(false);
+  });
+
+  it("blocks the workflow contract for anyone else and explains why", () => {
+    const base = { id: 9, stage: "SIGNED_CERTIFICATE" as const, status: "IN_PROGRESS", department_hierarchy_level: 1 };
+
+    const outsider = getInspectionWorkflowContract({ ...base, can_act_signed_certificate: false }, { canManage: true, hasStage: allStages });
+    expect(outsider.canAdvance).toBe(false);
+    expect(outsider.blockedReason).toMatch(/initiated this inspection/);
+
+    const owner = getInspectionWorkflowContract({ ...base, can_act_signed_certificate: true }, { canManage: false, hasStage: () => false });
+    expect(owner.canAdvance).toBe(true);
+    expect(owner.transition).toBe("complete");
+    expect(owner.nextStage).toBe("COMPLETED");
   });
 });

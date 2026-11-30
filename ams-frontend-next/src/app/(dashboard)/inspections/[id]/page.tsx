@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { Topbar } from "@/components/Topbar";
 import { useCopilotForm, type CopilotFormField } from "@/hooks/useCopilotForm";
@@ -37,7 +37,11 @@ import {
   getInspectionWorkflowContract,
   getInspectionValueTotals,
   getInspectionWorkflowSteps,
+  getSignedCertificates,
+  hasSignedCertificate,
+  isCurrentSignedCertificate,
   INSPECTION_STAGE_LABELS,
+  SIGNED_CERTIFICATE_LABEL,
   type InspectionItemOption,
   type InspectionItemRecord,
   type InspectionRecord,
@@ -149,7 +153,7 @@ function getStagePillClass(stage: InspectionRecord["stage"]) {
   if (stage === "COMPLETED") return "pill-success";
   if (stage === "REJECTED") return "pill-danger";
   if (stage === "DRAFT") return "pill-draft";
-  if (stage === "FINANCE_REVIEW") return "pill-warn";
+  if (stage === "FINANCE_REVIEW" || stage === "SIGNED_CERTIFICATE") return "pill-warn";
   return "pill-info";
 }
 
@@ -209,14 +213,14 @@ function WorkflowTracker({ inspection }: { inspection: InspectionRecord }) {
   );
 }
 
-function HowItWorksStrip({ stageLabel }: { stageLabel: string }) {
+function HowItWorksStrip({ stageLabel, stepCount }: { stageLabel: string; stepCount: number }) {
   return (
     <section className="detail-notice detail-notice-info" style={{ marginBottom: 16 }}>
       <InspectionIcon d={<><circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" /></>} size={16} />
       <div className="detail-notice-body">
         <div className="detail-notice-title">How this page works</div>
         <div className="detail-notice-text">
-          A certificate moves through 4 steps. You'll see the full timeline just below.
+          A certificate moves through {stepCount} steps. You'll see the full timeline just below.
           Your current step is <strong>{stageLabel}</strong> — scroll down, fill in the form for your step, and press
           <strong> Submit</strong>. The certificate then moves to the next person automatically.
           If anything needs fixing, use <strong>Return</strong> to send it back one step.
@@ -451,7 +455,10 @@ function SupportingDocuments({ inspection }: { inspection: InspectionRecord }) {
               <span className="detail-doc-icon">{getDocumentBadge(document.file, document.label)}</span>
               <span className="detail-doc-copy">
                 <span className="detail-doc-name">{document.label || "Inspection document"}</span>
-                <span className="detail-doc-sub">{formatInspectionDateTime(document.uploaded_at)}</span>
+                <span className="detail-doc-sub">
+                  {document.doc_type === "SIGNED_CERTIFICATE" ? `${SIGNED_CERTIFICATE_LABEL} · ` : ""}
+                  {formatInspectionDateTime(document.uploaded_at)}
+                </span>
               </span>
               <span className="detail-doc-arrow">
                 <InspectionIcon d="M7 17L17 7M7 7h10v10" size={14} />
@@ -481,6 +488,120 @@ function StageActionCue({ inspection }: { inspection: InspectionRecord }) {
   );
 }
 
+function waitingOn(inspection: InspectionRecord) {
+  const names = [inspection.initiated_by_name, inspection.stock_filled_by_name]
+    .filter((name, index, all): name is string => Boolean(name) && all.indexOf(name) === index);
+  return names.length > 0 ? names.join(" or ") : "the initiator";
+}
+
+function SignedCertificatePanel({
+  inspection,
+  canUpload,
+  disabled,
+  onUploaded,
+  onUploadingChange,
+}: {
+  inspection: InspectionRecord;
+  canUpload: boolean;
+  disabled: boolean;
+  onUploaded: (updated: InspectionRecord) => void;
+  onUploadingChange: (uploading: boolean) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const certificates = getSignedCertificates(inspection);
+  const missing = !hasSignedCertificate(inspection);
+  const isOpenForUpload = inspection.stage === "SIGNED_CERTIFICATE" && canUpload;
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUploading(true);
+    onUploadingChange(true);
+    setUploadError(null);
+    try {
+      const body = new FormData();
+      body.append("file", file);
+      body.append("label", file.name);
+      const updated = await apiFetch<InspectionRecord>(
+        `/api/inventory/inspections/${inspection.id}/signed-certificate/`,
+        { method: "POST", body },
+      );
+      onUploaded(updated);
+    } catch (err) {
+      setUploadError(err instanceof Error ? err.message : "Upload failed");
+    } finally {
+      setUploading(false);
+      onUploadingChange(false);
+      if (inputRef.current) inputRef.current.value = "";
+    }
+  };
+
+  return (
+    <div className={`signed-cert${missing ? " signed-cert-missing" : ""}`}>
+      <div className="signed-cert-head">
+        <div>
+          <div className="signed-cert-title">{SIGNED_CERTIFICATE_LABEL}</div>
+          {missing && inspection.stage === "SIGNED_CERTIFICATE" ? (
+            <div className="signed-cert-sub">
+              {canUpload
+                ? "Required to complete the inspection"
+                : `Waiting for ${waitingOn(inspection)} to upload`}
+            </div>
+          ) : null}
+        </div>
+        {isOpenForUpload ? (
+          <>
+            <input
+              ref={inputRef}
+              type="file"
+              accept=".pdf,.png,.jpg,.jpeg,.webp"
+              hidden
+              onChange={event => handleFile(event.target.files?.[0])}
+            />
+            <Button
+              type="button"
+              variant={missing ? "default" : "outline"}
+              size="sm"
+              onClick={() => inputRef.current?.click()}
+              disabled={disabled || uploading}
+            >
+              <InspectionIcon d="M21 15v4a2 2 0 01-2 2H5a2 2 0 01-2-2v-4M17 8l-5-5-5 5M12 3v12" size={14} />
+              {uploading ? "Uploading..." : missing ? "Upload" : "Replace"}
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {certificates.length > 0 ? (
+        <div className="signed-cert-files">
+          {certificates.map((document, index) => (
+            <a
+              key={document.id}
+              className={`detail-doc-row${index > 0 || !isCurrentSignedCertificate(document, inspection) ? " signed-cert-superseded" : ""}`}
+              href={getDocumentHref(document.file)}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <span className="detail-doc-icon">{getDocumentBadge(document.file, document.label)}</span>
+              <span className="detail-doc-copy">
+                <span className="detail-doc-name">{document.label || SIGNED_CERTIFICATE_LABEL}</span>
+                <span className="detail-doc-sub">
+                  {[
+                    isCurrentSignedCertificate(document, inspection) ? null : "Signed before re-approval",
+                    document.uploaded_by_name,
+                    formatInspectionDateTime(document.uploaded_at),
+                  ].filter(Boolean).join(" · ")}
+                </span>
+              </span>
+            </a>
+          ))}
+        </div>
+      ) : null}
+      {uploadError ? <div className="signed-cert-error" role="alert">{uploadError}</div> : null}
+    </div>
+  );
+}
+
 function ActiveStageCard({
   inspection,
   editableInspection,
@@ -489,6 +610,7 @@ function ActiveStageCard({
   canActStage2,
   canActStage3,
   canActStage4,
+  canActStage5,
   canReturn,
   returnLabel,
   busyAction,
@@ -496,6 +618,8 @@ function ActiveStageCard({
   onSave,
   onSubmit,
   onReturn,
+  onSignedCertificateUploaded,
+  onSignedCertificateUploading,
   fieldErrors,
 }: {
   inspection: InspectionRecord;
@@ -505,6 +629,7 @@ function ActiveStageCard({
   canActStage2: boolean;
   canActStage3: boolean;
   canActStage4: boolean;
+  canActStage5: boolean;
   canReturn: boolean;
   returnLabel: string | null;
   busyAction: string | null;
@@ -512,6 +637,8 @@ function ActiveStageCard({
   onSave: () => void;
   onSubmit: () => void;
   onReturn: () => void;
+  onSignedCertificateUploaded: (updated: InspectionRecord) => void;
+  onSignedCertificateUploading: (uploading: boolean) => void;
   fieldErrors?: Record<string, string>;
 }) {
   const readOnly = !canEdit || busyAction !== null;
@@ -522,13 +649,18 @@ function ActiveStageCard({
       : inspection.stage === "CENTRAL_REGISTER"
         ? "Submit to Finance"
         : inspection.stage === "FINANCE_REVIEW"
-          ? "Final approval"
-          : null;
+          ? "Approve finance review"
+          : inspection.stage === "SIGNED_CERTIFICATE"
+            ? "Complete inspection"
+            : null;
   const canSubmit =
     (inspection.stage === "DRAFT" && canActStage1) ||
     (inspection.stage === "STOCK_DETAILS" && canActStage2) ||
     (inspection.stage === "CENTRAL_REGISTER" && canActStage3) ||
-    (inspection.stage === "FINANCE_REVIEW" && canActStage4);
+    (inspection.stage === "FINANCE_REVIEW" && canActStage4) ||
+    (inspection.stage === "SIGNED_CERTIFICATE" && canActStage5);
+  const awaitingSignedCertificate =
+    inspection.stage === "SIGNED_CERTIFICATE" && !hasSignedCertificate(inspection);
 
   return (
     <section className="detail-card" id="active-stage-form">
@@ -547,9 +679,19 @@ function ActiveStageCard({
           <Stage3Form data={editableInspection} onChange={onChange} readOnly={readOnly} errors={fieldErrors} />
         ) : inspection.stage === "FINANCE_REVIEW" ? (
           <Stage4Form data={editableInspection} onChange={onChange} readOnly={readOnly} errors={fieldErrors} />
-        ) : (
+        ) : inspection.stage === "SIGNED_CERTIFICATE" ? null : (
           <Stage4Form data={editableInspection} onChange={onChange} readOnly errors={fieldErrors} />
         )}
+        {inspection.stage === "SIGNED_CERTIFICATE"
+          || (inspection.stage === "COMPLETED" && getSignedCertificates(inspection).length > 0) ? (
+          <SignedCertificatePanel
+            inspection={inspection}
+            canUpload={canActStage5}
+            disabled={busyAction !== null}
+            onUploaded={onSignedCertificateUploaded}
+            onUploadingChange={onSignedCertificateUploading}
+          />
+        ) : null}
       </div>
       {inspection.stage !== "COMPLETED" && inspection.stage !== "REJECTED" ? (
         <footer className="detail-card-foot">
@@ -564,12 +706,20 @@ function ActiveStageCard({
                   {returnLabel}
                 </Button>
               ) : null}
+              {inspection.stage !== "SIGNED_CERTIFICATE" ? (
               <Button type="button" variant="outline" size="sm" onClick={onSave} disabled={readOnly}>
                 <InspectionIcon d="M19 21H5a2 2 0 01-2-2V5a2 2 0 012-2h11l5 5v11a2 2 0 01-2 2zM17 21v-8H7v8M7 3v5h8" size={14} />
                 Save progress
               </Button>
+              ) : null}
               {actionLabel && canSubmit ? (
-                <Button type="button" size="sm" onClick={onSubmit} disabled={busyAction !== null}>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onSubmit}
+                  disabled={busyAction !== null || awaitingSignedCertificate}
+                  title={awaitingSignedCertificate ? `Upload the ${SIGNED_CERTIFICATE_LABEL} first` : undefined}
+                >
                   <InspectionIcon d="M20 6L9 17l-5-5" size={14} />
                   {busyAction ? "Processing..." : actionLabel}
                 </Button>
@@ -727,7 +877,8 @@ function getTransitionPath(inspection: InspectionRecord) {
   if (inspection.stage === "DRAFT") return "initiate";
   if (inspection.stage === "STOCK_DETAILS") return "submit_to_central_register";
   if (inspection.stage === "CENTRAL_REGISTER") return "submit_to_finance_review";
-  if (inspection.stage === "FINANCE_REVIEW") return "complete";
+  if (inspection.stage === "FINANCE_REVIEW") return "submit_to_signed_certificate";
+  if (inspection.stage === "SIGNED_CERTIFICATE") return "complete";
   return null;
 }
 
@@ -848,6 +999,7 @@ export default function InspectionDetailPage() {
   const canActStage2 = Boolean(inspection && inspection.stage === "STOCK_DETAILS" && hasInspectionStage("fill_stock_details"));
   const canActStage3 = Boolean(inspection && inspection.stage === "CENTRAL_REGISTER" && hasInspectionStage("fill_central_register"));
   const canActStage4 = Boolean(inspection && inspection.stage === "FINANCE_REVIEW" && hasInspectionStage("review_finance"));
+  const canActStage5 = Boolean(inspection && inspection.stage === "SIGNED_CERTIFICATE" && inspection.can_act_signed_certificate);
   const returnLabel = inspection ? getInspectionReturnActionLabel(inspection) : null;
   const canReturn = Boolean(
     inspection
@@ -856,6 +1008,7 @@ export default function InspectionDetailPage() {
         (inspection.stage === "STOCK_DETAILS" && canActStage2)
         || (inspection.stage === "CENTRAL_REGISTER" && canActStage3)
         || (inspection.stage === "FINANCE_REVIEW" && canActStage4)
+        || (inspection.stage === "SIGNED_CERTIFICATE" && canActStage5)
       )
   );
   const canCancel = Boolean(
@@ -931,10 +1084,13 @@ export default function InspectionDetailPage() {
     setError(null);
     setStageFieldErrors({});
     try {
-      await apiFetch(`/api/inventory/inspections/${editableInspection.id}/`, {
-        method: "PATCH",
-        body: JSON.stringify(buildStagePayload(editableInspection)),
-      });
+      const stagePayload = buildStagePayload(editableInspection);
+      if (Object.keys(stagePayload).length > 0) {
+        await apiFetch(`/api/inventory/inspections/${editableInspection.id}/`, {
+          method: "PATCH",
+          body: JSON.stringify(stagePayload),
+        });
+      }
       await apiFetch(`/api/inventory/inspections/${editableInspection.id}/${transition}/`, { method: "POST" });
       await loadInspection();
       return {
@@ -1499,7 +1655,7 @@ export default function InspectionDetailPage() {
             ) : null}
 
             {inspection.stage !== "COMPLETED" && inspection.stage !== "REJECTED" ? (
-              <HowItWorksStrip stageLabel={getInspectionStageDisplayLabel(inspection)} />
+              <HowItWorksStrip stageLabel={getInspectionStageDisplayLabel(inspection)} stepCount={visibleWorkflowSteps(inspection).length} />
             ) : null}
             <WorkflowTracker inspection={inspection} />
 
@@ -1530,6 +1686,7 @@ export default function InspectionDetailPage() {
                   canActStage2={canActStage2}
                   canActStage3={canActStage3}
                   canActStage4={canActStage4}
+                  canActStage5={canActStage5}
                   canReturn={canReturn}
                   returnLabel={returnLabel}
                   busyAction={busyAction}
@@ -1543,6 +1700,15 @@ export default function InspectionDetailPage() {
                   onSave={() => { void submitManually("save"); }}
                   onSubmit={() => { void submitManually("submit"); }}
                   onReturn={() => setReturnOpen(true)}
+                  onSignedCertificateUploaded={updated => {
+                    setInspection(updated);
+                    // Only the documents changed server-side; keep any unsaved
+                    // finance-review edits the user has in the form.
+                    setEditableInspection(current =>
+                      current ? { ...current, documents: updated.documents } : updated,
+                    );
+                  }}
+                  onSignedCertificateUploading={uploading => setBusyAction(uploading ? "upload" : null)}
                   fieldErrors={stageFieldErrors}
                 />
               </main>

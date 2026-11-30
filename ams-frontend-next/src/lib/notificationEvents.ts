@@ -29,6 +29,7 @@ export const NOTIFICATION_KINDS = [
   "inspection.initiated",
   "inspection.submitted_to_central_register",
   "inspection.submitted_to_finance_review",
+  "inspection.awaiting_signed_certificate",
   "inspection.completed",
   "inspection.rejected",
   // Stock movement, emitted by notify_stock_entry_*.

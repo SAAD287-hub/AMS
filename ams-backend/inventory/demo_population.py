@@ -11,6 +11,7 @@ from typing import Any
 
 from django.conf import settings
 from django.contrib.auth.models import Group, User
+from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import close_old_connections, connections
 from django.test import override_settings
 from django.utils import timezone
@@ -471,7 +472,14 @@ class DemoDataPopulator:
     def _is_database_lock_error(exc: Exception) -> bool:
         return "database is locked" in str(exc).lower()
 
-    def _request_with_retry(self, method: str, path: str, payload: dict[str, Any], expected: tuple[int, ...]) -> Any:
+    def _request_with_retry(
+        self,
+        method: str,
+        path: str,
+        payload: dict[str, Any],
+        expected: tuple[int, ...],
+        request_format: str = "json",
+    ) -> Any:
         last_exc: Exception | None = None
         for attempt in range(1, 13):
             if self._uses_sqlite_database():
@@ -479,7 +487,7 @@ class DemoDataPopulator:
             response = None
             try:
                 request_fn = getattr(self.client, method)
-                response = request_fn(path, payload, format="json")
+                response = request_fn(path, payload, format=request_format)
                 return self._expect(response, expected, method=method.upper(), path=path)
             except PopulationError as exc:
                 if not self._is_database_lock_error(exc):
@@ -507,6 +515,26 @@ class DemoDataPopulator:
 
     def _post(self, path: str, payload: dict[str, Any] | None = None, *, expected: tuple[int, ...] = (201, 200)) -> Any:
         return self._request_with_retry("post", path, payload or {}, expected)
+
+    def _upload_signed_certificate(self, inspection_id: int) -> None:
+        """Attach the stage-5 signed certificate that /complete/ requires.
+
+        Demo data has no real scans, so this posts a tiny stand-in PDF through
+        the same endpoint a real user uses -- keeping the seeded data valid
+        against the completion gate rather than bypassing it.
+        """
+        placeholder = SimpleUploadedFile(
+            f"signed-inspection-certificate-{inspection_id}.pdf",
+            b"%PDF-1.4 demo signed inspection certificate placeholder %%EOF",
+            content_type="application/pdf",
+        )
+        self._request_with_retry(
+            "post",
+            f"/api/inventory/inspections/{inspection_id}/signed-certificate/",
+            {"file": placeholder, "label": "Signed Inspection Certificate"},
+            (201,),
+            request_format="multipart",
+        )
 
     def _patch(self, path: str, payload: dict[str, Any], *, expected: tuple[int, ...] = (200,)) -> Any:
         return self._request_with_retry("patch", path, payload, expected)
@@ -987,6 +1015,8 @@ class DemoDataPopulator:
             self._post(f"/api/inventory/inspections/{inspection.id}/submit_to_finance_review/", {}, expected=(200,))
 
         if phase == "completed":
+            self._post(f"/api/inventory/inspections/{inspection.id}/submit_to_signed_certificate/", {}, expected=(200,))
+            self._upload_signed_certificate(inspection.id)
             self._post(f"/api/inventory/inspections/{inspection.id}/complete/", {}, expected=(200,))
             inspection.refresh_from_db()
             self._register_created_inspection_assets(inspection)

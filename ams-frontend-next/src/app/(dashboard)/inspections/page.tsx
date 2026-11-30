@@ -388,6 +388,7 @@ export default function InspectionsPage() {
         "STOCK_DETAILS",
         "CENTRAL_REGISTER",
         "FINANCE_REVIEW",
+        "SIGNED_CERTIFICATE",
         "COMPLETED",
         "REJECTED",
       ].includes(stageParam)
@@ -534,6 +535,7 @@ export default function InspectionsPage() {
         "STOCK_DETAILS",
         "CENTRAL_REGISTER",
         "FINANCE_REVIEW",
+        "SIGNED_CERTIFICATE",
         "COMPLETED",
         "REJECTED",
       ].includes(stageParam)
@@ -662,6 +664,7 @@ export default function InspectionsPage() {
             "STOCK_DETAILS",
             "CENTRAL_REGISTER",
             "FINANCE_REVIEW",
+            "SIGNED_CERTIFICATE",
             "COMPLETED",
             "REJECTED",
           ] as InspectionStage[]).map((stage) => ({
@@ -879,6 +882,7 @@ export default function InspectionsPage() {
                         "STOCK_DETAILS",
                         "CENTRAL_REGISTER",
                         "FINANCE_REVIEW",
+                        "SIGNED_CERTIFICATE",
                         "COMPLETED",
                         "REJECTED",
                       ] as InspectionStage[]

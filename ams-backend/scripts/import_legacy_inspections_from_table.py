@@ -787,6 +787,9 @@ def create_inspections(
             inspection.finance_reviewed_by = admin
             inspection.finance_reviewed_at = now
             inspection.finance_check_date = inspection.date_of_inspection or inspection.date
+            # Legacy records skip stage 5; see migration 0077.
+            inspection.completed_by = admin
+            inspection.completed_at = now
             inspection.save()
 
 

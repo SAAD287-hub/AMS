@@ -1,4 +1,5 @@
-from django.db.models import Count, Prefetch
+from django.db.models import Count, IntegerField, OuterRef, Prefetch, Subquery, Sum, Value
+from django.db.models.functions import Coalesce
 from rest_framework import viewsets, permissions, filters, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -14,6 +15,20 @@ from ..permissions import ItemPermission, ItemCopilotSearchPermission
 from ..services.deletion_policy import DeletionBlocked, bulk_item_delete_blockers, delete_with_policy
 from ..services import item_search
 from .utils import get_item_scope_locations, get_scope_tokens_from_request
+from ..models.instance_model import ItemInstance
+from ..models.batch_model import ItemBatch
+
+
+def _count_subquery(model, fk):
+    """COUNT(*) of `model` rows pointing at the outer item, as a scalar subquery."""
+    return Coalesce(
+        Subquery(
+            model.objects.filter(**{fk: OuterRef('pk')}).order_by().values(fk)
+            .annotate(n=Count('pk')).values('n')[:1],
+            output_field=IntegerField(),
+        ),
+        Value(0),
+    )
 
 class ItemViewSet(viewsets.ModelViewSet):
     queryset = (
@@ -40,13 +55,13 @@ class ItemViewSet(viewsets.ModelViewSet):
                 to_attr='prefetched_fixed_asset_entries',
             )
         )
-        # Annotate the per-row counts the serializer used to resolve with two
-        # extra COUNT(*) queries per row via SerializerMethodField. Done once
-        # as part of the main SELECT, this collapses 2 * page_size queries
-        # into 0 extra queries on every /api/inventory/items/ list call.
+        # Per-row counts in the main SELECT (no per-row queries). These MUST be
+        # correlated subqueries, not Count('instances'): a join here multiplies
+        # every other aggregate on the row -- the stock Sum in get_queryset was
+        # reporting quantity x instance_count (5 LEDs showed as 25).
         .annotate(
-            instance_count_annotated=Count('instances', distinct=True),
-            batch_count_annotated=Count('batches', distinct=True),
+            instance_count_annotated=_count_subquery(ItemInstance, 'item'),
+            batch_count_annotated=_count_subquery(ItemBatch, 'item'),
         )
         .order_by('name', 'id')
     )
@@ -145,19 +160,26 @@ class ItemViewSet(viewsets.ModelViewSet):
         # If level 0 (Central), they see global totals. 
         # But get_descendant_locations for level 0 already returns all active locations.
         
-        filter_q = Q(stock_records__location__in=accessible_locs)
-        restricted_total = Coalesce(Sum(
-            'stock_records__quantity',
-            filter=filter_q
-        ), Value(0))
-        restricted_in_transit = Coalesce(Sum(
-            'stock_records__in_transit_quantity',
-            filter=filter_q
-        ), Value(0))
-        restricted_allocated = Coalesce(Sum(
-            'stock_records__allocated_quantity',
-            filter=filter_q
-        ), Value(0))
+        # Correlated subqueries, not Sum('stock_records__...'): any other
+        # multi-valued join on this queryset (the tier-3 allocations filter,
+        # or a future annotation) would otherwise multiply these totals.
+        scoped_records = StockRecord.objects.filter(
+            item=OuterRef('pk'), location__in=accessible_locs,
+        )
+
+        def scoped_sum(field):
+            return Coalesce(
+                Subquery(
+                    scoped_records.order_by().values('item')
+                    .annotate(total=Sum(field)).values('total')[:1],
+                    output_field=IntegerField(),
+                ),
+                Value(0),
+            )
+
+        restricted_total = scoped_sum('quantity')
+        restricted_in_transit = scoped_sum('in_transit_quantity')
+        restricted_allocated = scoped_sum('allocated_quantity')
         
         queryset = queryset.annotate(
             restricted_total=restricted_total,

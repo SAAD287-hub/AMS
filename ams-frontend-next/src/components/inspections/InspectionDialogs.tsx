@@ -214,16 +214,16 @@ export function InspectionModal({
   const isEditStage2 = mode === "edit" && stage === "STOCK_DETAILS";
   const isEditStage3 = mode === "edit" && stage === "CENTRAL_REGISTER";
   const isEditStage4 = mode === "edit" && stage === "FINANCE_REVIEW";
-  const isReadOnly = mode === "edit" && (stage === "COMPLETED" || stage === "REJECTED");
+  const isReadOnly = mode === "edit" && (stage === "SIGNED_CERTIFICATE" || stage === "COMPLETED" || stage === "REJECTED");
 
   const canEditBasic = mode === "create" || isEditDraft;
   const canEditItems = mode === "create" || isEditDraft;
   const canEditStage2 = isEditStage2 && hasStage("fill_stock_details");
   const canEditStage3 = isEditStage3 && hasStage("fill_central_register");
   const canEditStage4 = isEditStage4 && hasStage("review_finance");
-  const showStockColumns = mode === "edit" && ["STOCK_DETAILS", "CENTRAL_REGISTER", "FINANCE_REVIEW", "COMPLETED", "REJECTED"].includes(stage);
-  const showCentralColumns = mode === "edit" && ["CENTRAL_REGISTER", "FINANCE_REVIEW", "COMPLETED", "REJECTED"].includes(stage);
-  const showFinanceSection = mode === "edit" && (isEditStage4 || stage === "COMPLETED" || stage === "REJECTED" || Boolean(inspection?.finance_check_date));
+  const showStockColumns = mode === "edit" && ["STOCK_DETAILS", "CENTRAL_REGISTER", "FINANCE_REVIEW", "SIGNED_CERTIFICATE", "COMPLETED", "REJECTED"].includes(stage);
+  const showCentralColumns = mode === "edit" && ["CENTRAL_REGISTER", "FINANCE_REVIEW", "SIGNED_CERTIFICATE", "COMPLETED", "REJECTED"].includes(stage);
+  const showFinanceSection = mode === "edit" && (isEditStage4 || stage === "SIGNED_CERTIFICATE" || stage === "COMPLETED" || stage === "REJECTED" || Boolean(inspection?.finance_check_date));
   const documentsSectionNumber = showFinanceSection ? 5 : 4;
   const auditSectionNumber = showFinanceSection ? 6 : 5;
   const selectedDepartmentLevel = mode === "create"

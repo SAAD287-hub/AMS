@@ -185,26 +185,20 @@ function toPayload(form: LocationFormState) {
   };
 }
 
-// Only these types can live at the top level of the organization tree.
-// Physical spaces (lab, room, office, etc.) must sit under an org unit.
-const ORGANIZATIONAL_TYPES = new Set(["UNIVERSITY", "DEPARTMENT", "BUILDING", "OTHER"]);
-
 function validateLocationForm(
   form: LocationFormState,
-  options: { blockedReason?: string | null; parentIsRoot?: boolean } = {},
+  options: { blockedReason?: string | null } = {},
 ) {
   const errors: Record<string, string> = {};
   if (!form.name.trim()) errors.name = "Location name is required.";
   if (!form.location_type.trim()) errors.location_type = "Location type is required.";
-  // Physical spaces (Lab, Room, Office, …) cannot live at the top level;
-  // they must be nested under a department / building.
-  if (
-    form.location_type &&
-    !ORGANIZATIONAL_TYPES.has(form.location_type) &&
-    (!form.parent_location || options.parentIsRoot)
-  ) {
-    errors.parent_location = "This location type must be placed under a department or building. Choose a parent other than the root.";
-  }
+  // There used to be a rule here refusing any type outside
+  // UNIVERSITY/DEPARTMENT/BUILDING/OTHER directly under the root. It was a
+  // UI-only invention: the API accepts every location type under the root
+  // (checked against /children/, /standalone/ and the plain create endpoint —
+  // LAB, ROOM, OFFICE and BUILDING all return 201). The real constraints live
+  // in Location.clean(): one root, no standalone store, and a 3-level store
+  // chain. Those are enforced server-side and surface as normal field errors.
   if (options.blockedReason) errors._form = options.blockedReason;
   return errors;
 }
@@ -315,18 +309,10 @@ export function LocationModal({ open, mode, location, createContext = "default",
     : createContext === "child" && !lockedParent && !isEditMode
     ? "A parent location is required before creating a sub-location."
     : null;
-  const selectedParentRecord = parentLocations.find(p => String(p.id) === form.parent_location);
-  const parentIsRoot = selectedParentRecord != null && selectedParentRecord.parent_location == null;
-  const parentValidationError = (touched.has("location_type") || touched.has("parent_location"))
-    && form.location_type
-    && !ORGANIZATIONAL_TYPES.has(form.location_type)
-    && (!form.parent_location || parentIsRoot)
-      ? "This location type must be placed under a department or building. Choose a parent other than the root."
-      : undefined;
   const errors = {
     name: touched.has("name") && !form.name.trim() ? "Location name is required." : undefined,
     location_type: touched.has("location_type") && !form.location_type.trim() ? "Location type is required." : undefined,
-    parent_location: parentValidationError,
+    parent_location: undefined as string | undefined,
   };
   const issueCount = Object.values(errors).filter(Boolean).length;
 
@@ -529,12 +515,12 @@ export function LocationModal({ open, mode, location, createContext = "default",
 
   const validateForCopilot = useCallback(() => {
     setTouched(new Set(["name", "location_type"]));
-    const nextErrors = validateLocationForm(form, { blockedReason: saveBlockedReason, parentIsRoot });
+    const nextErrors = validateLocationForm(form, { blockedReason: saveBlockedReason });
     return {
       ok: Object.keys(nextErrors).length === 0,
       errors: nextErrors,
     };
-  }, [form, saveBlockedReason, parentIsRoot]);
+  }, [form, saveBlockedReason]);
 
   const submit = async () => {
     const allTouched = new Set(["name", "location_type"]);
@@ -546,11 +532,11 @@ export function LocationModal({ open, mode, location, createContext = "default",
         ok: false,
         errorType: "validation_error",
         message,
-        fieldErrors: validateLocationForm(form, { blockedReason: saveBlockedReason, parentIsRoot }),
+        fieldErrors: validateLocationForm(form, { blockedReason: saveBlockedReason }),
       };
     }
 
-    const nextErrors = validateLocationForm(form, { parentIsRoot });
+    const nextErrors = validateLocationForm(form);
     if (Object.keys(nextErrors).length > 0) {
       return {
         ok: false,

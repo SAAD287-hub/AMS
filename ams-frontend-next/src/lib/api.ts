@@ -175,8 +175,14 @@ export function friendlyMessage(raw: string): string {
   if (lower.includes("item instances") || lower.includes("item batches")) {
     return "This item still has recorded units or batches, so it cannot be deleted.";
   }
+  // The backend reports eleven distinct reasons an auto-created main store can
+  // block a delete — registers, stock entries, inspections, item instances,
+  // allocations, maintenance, child locations and so on. This used to collapse
+  // all of them into one message claiming "sub-locations", so a store blocked
+  // by its stock registers told the user to go delete sub-locations that did
+  // not exist. Rewrite only the internal phrase and keep the actual reason.
   if (lower.includes("auto-created main store")) {
-    return "The main store for this location still has sub-locations. Please move or delete them first.";
+    return raw.replace(/\bThe auto-created main store\b/gi, "This location's main store");
   }
 
   if (lower.includes("integrityerror") || lower.includes("foreign key") || lower.includes("constraint failed")) {

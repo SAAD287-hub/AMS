@@ -97,8 +97,13 @@ class LocationViewSet(viewsets.ModelViewSet):
 
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
+        # ?cascade=true takes the sub-tree, its stock records and its empty
+        # stock registers with the location. Mirrors the categories endpoint.
+        # Anything with transactional history is PROTECT in the schema and
+        # still blocks, so this cannot delete an audit trail.
+        cascade = str(request.query_params.get('cascade', '')).lower() in ('1', 'true', 'yes')
         try:
-            delete_with_policy(instance)
+            delete_with_policy(instance, cascade_locations=cascade)
         except DeletionBlocked as exc:
             return Response(
                 {'detail': 'Delete is blocked by existing dependencies.', 'delete_blockers': exc.blockers},

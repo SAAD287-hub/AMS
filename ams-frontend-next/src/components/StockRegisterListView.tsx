@@ -14,6 +14,7 @@ const StockRegisterModal = dynamic(
   { ssr: false },
 );
 import { useAuth } from "@/contexts/AuthContext";
+import { locationTypeLabel } from "@/lib/userUiShared";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { useCopilotAction } from "@/hooks/useCopilotAction";
 import { useCopilotListControls } from "@/hooks/useCopilotListControls";
@@ -407,9 +408,12 @@ function RegisterLifecycleModal({
   );
 }
 
+// Named "department" after the API field, but the owner is any non-root
+// standalone location — the default registers are seeded for all of them, so
+// an Office or Building lands here just as a Department does.
 type DepartmentGroup = {
   key: string;
-  department: { id: number | null; name: string };
+  department: { id: number | null; name: string; location_type?: string };
   registers: StockRegisterRecord[];
 };
 
@@ -456,8 +460,15 @@ function DepartmentCard({ group, onOpen }: { group: DepartmentGroup; onOpen: () 
           >
             <Ic d="M3 21h18M5 21V7l7-4 7 4v14M9 9h.01M9 13h.01M9 17h.01M15 9h.01M15 13h.01M15 17h.01" size={18} />
           </div>
-          <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-1)" }}>
-            {group.department.name}
+          <div style={{ minWidth: 0 }}>
+            <div style={{ fontSize: 15, fontWeight: 600, color: "var(--text-1)" }}>
+              {group.department.name}
+            </div>
+            {group.department.location_type ? (
+              <div className="eyebrow" style={{ marginTop: 2 }}>
+                {locationTypeLabel(group.department.location_type)}
+              </div>
+            ) : null}
           </div>
         </div>
         <Ic d="M9 6l6 6-6 6" size={14} />
@@ -871,19 +882,19 @@ export function StockRegisterListView() {
             <div className="muted-note" style={{ marginTop: 4 }}>
               {selectedGroup
                 ? `Registers under ${selectedGroup.department.name}. Open a register to see its stock entries.`
-                : "Pick a department to see its registers."}
+                : "Pick a location to see its registers."}
             </div>
           </div>
           {selectedGroup && (
             <Button type="button" variant="outline" size="sm" onClick={() => setSelectedDeptKey(null)}>
               <Ic d="M15 18l-6-6 6-6" size={12} />
-              <span>All departments</span>
+              <span>All locations</span>
             </Button>
           )}
         </div>
 
         <div style={{ fontSize: 13, color: "var(--muted)", margin: "4px 0 12px" }}>
-          Three default registers — Consumable (CSR), Dead Stock (DSR), and Furniture & Fixture (FFR) — are created automatically for every department. Only a system admin can add new ones.
+          Three default registers — Consumable (CSR), Dead Stock (DSR), and Furniture & Fixture (FFR) — are created automatically for every standalone location that holds stock, whatever its type. Only a system admin can add new ones.
         </div>
 
         <div className="filter-bar">
@@ -891,7 +902,7 @@ export function StockRegisterListView() {
             <label className="search-input">
               <Ic d={<><circle cx="11" cy="11" r="7" /><path d="M21 21l-4.3-4.3" /></>} size={14} />
               <input
-                placeholder={selectedGroup ? "Search by register number, type, or store…" : "Search departments…"}
+                placeholder={selectedGroup ? "Search by register number, type, or store…" : "Search locations…"}
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 onClick={e => { if (!e.currentTarget.value) e.currentTarget.setSelectionRange(0, 0); }}
@@ -967,13 +978,13 @@ export function StockRegisterListView() {
           departmentView.length === 0 ? (
             <div className="table-card">
               <div style={{ padding: 24, textAlign: "center", color: "var(--muted)" }}>
-                {registers.length === 0 ? "No stock registers yet." : "No departments match the current search."}
+                {registers.length === 0 ? "No stock registers yet." : "No locations match the current search."}
               </div>
             </div>
           ) : (
             <>
               <div className="muted-note mono" style={{ marginBottom: 12 }}>
-                {departmentGroups.length} department{departmentGroups.length === 1 ? "" : "s"} · {registers.length} register{registers.length === 1 ? "" : "s"}
+                {departmentGroups.length} location{departmentGroups.length === 1 ? "" : "s"} · {registers.length} register{registers.length === 1 ? "" : "s"}
               </div>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(260px, 1fr))", gap: 12 }}>
                 {departmentView.map(group => (
