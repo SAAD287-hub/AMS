@@ -1,7 +1,8 @@
 from rest_framework import viewsets, permissions
 from rest_framework.decorators import action
 from rest_framework.response import Response
-from django.db.models import Sum
+from django.db.models import BigIntegerField, Count, ExpressionWrapper, F, Q, Sum, Value
+from django.db.models.functions import Cast, Coalesce, Greatest, Least
 from ..models.stock_record_model import StockRecord
 from ..models.allocation_model import StockAllocation, AllocationStatus
 from ..models.location_model import Location
@@ -14,6 +15,46 @@ from .utils import (
     get_item_scope_options,
     get_scope_tokens_from_request,
 )
+
+
+def summarize_stock_records(queryset):
+    """Unit totals and the low-stock row count for a set of stock records.
+
+    `available` mirrors StockRecord.available_quantity (never below zero).
+    A row is low on stock when it holds something but its available units
+    are at or below 20% of what it holds (at least 1).
+    """
+    big = BigIntegerField()
+    zero = Value(0, output_field=big)
+    # bigint so `quantity * 2` and the sums cannot overflow int4.
+    quantity = Cast('quantity', big)
+    raw_transit = Cast('in_transit_quantity', big)
+    raw_allocated = Cast('allocated_quantity', big)
+    # The counters are clamped independently when stock moves, so a row can
+    # hold less than it has committed. Share each row's units out as
+    # transit first, then allocated, then available, so the three parts
+    # always add up to the row's quantity (and the totals to `total`).
+    def num(expression):
+        return ExpressionWrapper(expression, output_field=big)
+
+    transit = Least(raw_transit, quantity, output_field=big)
+    allocated = Least(raw_allocated, Greatest(num(quantity - raw_transit), zero, output_field=big), output_field=big)
+    available = Greatest(num(quantity - raw_transit - raw_allocated), zero, output_field=big)
+    low_stock_line = Greatest(num(quantity * 2 / 10), Value(1, output_field=big), output_field=big)
+    totals = queryset.annotate(
+        _transit=transit,
+        _allocated=allocated,
+        _available=available,
+        _low_stock_line=low_stock_line,
+    ).aggregate(
+        total=Coalesce(Sum(quantity), zero),
+        available=Coalesce(Sum('_available'), zero),
+        in_transit=Coalesce(Sum('_transit'), zero),
+        allocated=Coalesce(Sum('_allocated'), zero),
+        records=Count('pk'),
+        low_stock_records=Count('pk', filter=Q(quantity__gt=0, _available__lte=F('_low_stock_line'))),
+    )
+    return totals
 
 
 def build_hierarchical_distribution(user, item_id, batch_id=None, scope_tokens=None):
@@ -313,6 +354,16 @@ class StockRecordViewSet(ScopedViewSetMixin, viewsets.ReadOnlyModelViewSet):
         return queryset.filter(
             location__in=get_item_scope_locations(user, get_scope_tokens_from_request(self.request))
         ).distinct().order_by('id')
+
+    @action(detail=False, methods=['get'])
+    def summary(self, request):
+        """Stock totals over every row the caller can see, computed in SQL.
+
+        The dashboard used to sum the first page of the list, so totals
+        stopped growing once there were more rows than one page holds.
+        """
+        scoped_ids = self.get_queryset().order_by().values('pk')
+        return Response(summarize_stock_records(StockRecord.objects.filter(pk__in=scoped_ids)))
 
     @action(detail=False, methods=['get'])
     def hierarchical(self, request):

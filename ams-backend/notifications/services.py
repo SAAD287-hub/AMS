@@ -1049,7 +1049,11 @@ def build_user_alerts(user: User) -> list[dict[str, object]]:
 def build_notification_summary(user: User, *, alerts=None) -> dict[str, object]:
     if alerts is None:
         alerts = build_user_alerts(user)
-    unread_notifications = UserNotification.objects.filter(user=user, is_read=False).count()
+    mine = UserNotification.objects.filter(user=user)
+    unread_notifications = mine.filter(is_read=False).count()
+    # Lets the client poll one cheap endpoint and fetch the feed only when
+    # something newer than what it already holds has arrived.
+    latest_notification_id = mine.order_by("-id").values_list("id", flat=True).first()
     modules: dict[str, dict[str, int]] = defaultdict(lambda: {"count": 0, "critical": 0})
     open_alerts = 0
     for alert in alerts:
@@ -1061,6 +1065,7 @@ def build_notification_summary(user: User, *, alerts=None) -> dict[str, object]:
 
     return {
         "unread_notifications": unread_notifications,
+        "latest_notification_id": latest_notification_id,
         "open_alerts": open_alerts,
         "modules": dict(modules),
     }

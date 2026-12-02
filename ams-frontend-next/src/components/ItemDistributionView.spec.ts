@@ -81,7 +81,7 @@ describe("ItemDistributionView nested item breakdown", () => {
         },
       ],
       allocations: [],
-    } as unknown as ItemDistributionUnit);
+    } satisfies ItemDistributionUnit);
 
     const store = row.children?.find(child => child.kind === "store");
     const batches = store?.children ?? [];
@@ -141,7 +141,7 @@ describe("ItemDistributionView nested item breakdown", () => {
           },
         ],
         allocations: [],
-      } as unknown as ItemDistributionUnit,
+      } satisfies ItemDistributionUnit,
       {
         item: { tracking_type: "INDIVIDUAL" },
         instancesByLocation: new Map([
@@ -155,6 +155,8 @@ describe("ItemDistributionView nested item breakdown", () => {
                 status: "AVAILABLE",
                 current_location: 7,
                 location_name: "CSIT Store",
+                item: 1,
+                is_active: true,
               },
               {
                 id: 302,
@@ -163,6 +165,8 @@ describe("ItemDistributionView nested item breakdown", () => {
                 status: "AVAILABLE",
                 current_location: 7,
                 location_name: "CSIT Store",
+                item: 1,
+                is_active: true,
               },
             ],
           ],
@@ -222,7 +226,7 @@ describe("ItemDistributionView nested item breakdown", () => {
           },
         ],
         allocations: [],
-      } as unknown as ItemDistributionUnit,
+      } satisfies ItemDistributionUnit,
       {
         item: { tracking_type: "INDIVIDUAL" },
         instancesByLocation: new Map(),
@@ -272,7 +276,7 @@ describe("ItemDistributionView nested item breakdown", () => {
           },
         ],
         allocations: [],
-      } as unknown as ItemDistributionUnit,
+      } satisfies ItemDistributionUnit,
       {
         item: { tracking_type: "INDIVIDUAL" },
         instancesByLocation: new Map([
@@ -345,7 +349,7 @@ describe("ItemDistributionView nested item breakdown", () => {
           ],
           allocations: [],
         },
-      ] as unknown as ItemDistributionUnit[],
+      ] satisfies ItemDistributionUnit[],
       {
         item: { tracking_type: "INDIVIDUAL" },
         instancesByLocation: new Map(),

@@ -14,6 +14,7 @@ const baseForm: StockEntryFormState = {
   from_location: "10",
   to_location: "20",
   issued_to: "",
+  vendor: "",
   status: "PENDING_ACK",
   purpose: "Lab transfer",
   remarks: "",

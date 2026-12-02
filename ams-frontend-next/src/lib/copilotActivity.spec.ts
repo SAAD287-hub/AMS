@@ -158,7 +158,7 @@ describe("copilot activity memory", () => {
     const value = previewCopilotActivityValue("x".repeat(500), 80);
 
     expect(value).toHaveLength(81);
-    expect(value.endsWith("…")).toBe(true);
+    expect(typeof value === "string" && value.endsWith("…")).toBe(true);
   });
   it("keeps assistant-set field values in recent activity for approval review", () => {
     const events = [

@@ -36,7 +36,7 @@ describe("ItemDetailDossier distribution helpers", () => {
         inTransitQuantity: 4,
         stores: [],
         allocations: [],
-      } as ItemDistributionUnit,
+      } satisfies ItemDistributionUnit,
     ]);
 
     expect(rows).toEqual([
@@ -68,13 +68,17 @@ describe("ItemDetailDossier distribution helpers", () => {
           id: 1,
           locationId: 7,
           locationName: "Computer Lab",
+          isStore: true,
+          batchNumber: null,
+          batchId: null,
+          lastUpdated: null,
           quantity: 0,
           availableQuantity: 3,
           allocatedTotal: 2,
           inTransitQuantity: 4,
         },
       ],
-    } as ItemDistributionUnit);
+    } satisfies ItemDistributionUnit);
 
     expect(rows).toEqual([
       baseRow({
@@ -103,6 +107,10 @@ describe("ItemDetailDossier distribution helpers", () => {
           id: 1,
           locationId: 7,
           locationName: "CSIT - Main Store",
+          isStore: true,
+          batchNumber: null,
+          batchId: null,
+          lastUpdated: null,
           quantity: 15,
           availableQuantity: 9,
           allocatedTotal: 6,
@@ -139,7 +147,7 @@ describe("ItemDetailDossier distribution helpers", () => {
           locationId: null,
         },
       ],
-    } as ItemDistributionUnit);
+    } satisfies ItemDistributionUnit);
 
     expect(rows.map(row => ({ name: row.name, kind: row.kind, total: row.total, badge: row.badge }))).toEqual([
       { name: "CSIT - Main Store", kind: "store", total: 15, badge: undefined },

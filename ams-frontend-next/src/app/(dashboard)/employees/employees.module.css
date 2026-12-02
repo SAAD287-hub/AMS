@@ -1,0 +1,235 @@
+/*
+ * Employees: unit rail + grouped list. Colours come only from theme tokens
+ * and tints mix toward `transparent`, so light and dark both hold.
+ */
+
+.layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.main {
+  min-width: 0;
+}
+
+/* ── Unit rail ───────────────────────────────────────────────────────── */
+
+.rail {
+  position: sticky;
+  top: 76px;
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100vh - 100px);
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-md);
+  background: var(--card);
+  box-shadow: var(--shadow-xs);
+  overflow: hidden;
+}
+
+.railHead {
+  display: grid;
+  gap: 8px;
+  padding: 12px 12px 10px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.railSearch {
+  height: 28px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink);
+  background: var(--surface-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  outline: none;
+}
+.railSearch:focus {
+  background: var(--card);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--primary) 15%, transparent);
+}
+
+.railList {
+  display: grid;
+  gap: 2px;
+  padding: 6px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.railSection {
+  display: grid;
+  gap: 2px;
+  margin-top: 6px;
+}
+
+.railSectionLabel {
+  padding: 6px 8px 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.railItem {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas:
+    "name count"
+    "code count";
+  align-items: center;
+  column-gap: 8px;
+  width: 100%;
+  padding: 7px 8px 7px 10px;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  position: relative;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.railItem:hover {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+.railItem:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+.railItem[aria-pressed="true"] {
+  background: color-mix(in oklch, var(--primary) 12%, transparent);
+  color: var(--ink);
+}
+.railItem[aria-pressed="true"]::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 7px;
+  bottom: 7px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary);
+}
+.railItem[data-muted="true"] .railName {
+  font-style: italic;
+  color: var(--muted);
+}
+
+.railName {
+  grid-area: name;
+  font-size: 12.5px;
+  font-weight: 550;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.railCode {
+  grid-area: code;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.railCount {
+  grid-area: count;
+  min-width: 24px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+}
+.railItem[aria-pressed="true"] .railCount {
+  background: var(--primary);
+  color: var(--primary-ink);
+}
+
+.railEmpty {
+  padding: 12px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  text-align: center;
+}
+
+/* ── Group headers ───────────────────────────────────────────────────── */
+
+.groupRow td {
+  padding: 9px 16px !important;
+  background: color-mix(in oklch, var(--primary) 5%, var(--surface));
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.groupName {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ink);
+}
+
+.groupCode {
+  margin-left: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.groupCount {
+  margin-left: 10px;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.gridGroup {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: baseline;
+  gap: 0;
+  padding: 10px 2px 2px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+/* ── Narrow screens: the rail becomes a scrolling strip above the list ── */
+
+@media (max-width: 1000px) {
+  .layout {
+    grid-template-columns: 1fr;
+  }
+  .rail {
+    position: static;
+    max-height: none;
+  }
+  .railList {
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .railSection {
+    display: flex;
+    gap: 6px;
+    margin-top: 0;
+  }
+  .railSectionLabel {
+    display: none;
+  }
+  .railItem {
+    width: auto;
+    min-width: 150px;
+    border: 1px solid var(--hairline);
+  }
+}

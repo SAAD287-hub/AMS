@@ -47,6 +47,7 @@ const units: ItemDistributionUnit[] = [
         quantity: 2,
         allocatedAt: "2026-04-20T11:00:00Z",
         stockEntryIds: [55],
+        locationId: null,
       },
       {
         id: 8,
@@ -60,6 +61,7 @@ const units: ItemDistributionUnit[] = [
         quantity: 2,
         allocatedAt: "2026-04-20T12:00:00Z",
         stockEntryIds: [56],
+        locationId: 102,
       },
     ],
   },

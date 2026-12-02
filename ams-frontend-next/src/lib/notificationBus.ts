@@ -85,27 +85,42 @@ class NotificationBus {
   }
 
   /**
-   * Feed the bus a fresh snapshot. Only items with id > highestSeenId are
-   * considered new, and historical items in the snapshot are ignored. New
-   * items get parsed, deduped by id, then queued through the per-entity
-   * debouncer.
+   * Start over from `feed` as the known history: a new session (or another
+   * user signing in in the same tab) must not inherit the previous one's
+   * watermark, or its older-but-unseen items would be announced as new.
+   * Listeners stay attached.
+   */
+  reprime(feed: NotificationFeedItem[]) {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = null;
+    this.pending.clear();
+    this.recentEmits.clear();
+    this.processedIds.clear();
+    this.highestSeenId = null;
+    this.primeFromInitialFeed(feed);
+  }
+
+  /**
+   * Feed the bus a fresh snapshot. Anything at or below the watermark taken
+   * when the bus was primed is history and ignored; anything newer that has
+   * not been seen yet is new, even if a higher id arrived first (ids are
+   * assigned at insert but appear at commit, so they can arrive out of
+   * order). New items get parsed, deduped by id, then queued through the
+   * per-entity debouncer.
    */
   ingest(feed: NotificationFeedItem[]) {
     if (this.highestSeenId === null) {
       this.primeFromInitialFeed(feed);
       return;
     }
-    let nextHighest = this.highestSeenId;
     for (const item of feed) {
       if (item.id <= this.highestSeenId) continue;
       if (this.processedIds.has(item.id)) continue;
       this.processedIds.add(item.id);
-      if (item.id > nextHighest) nextHighest = item.id;
 
       const event = parseNotificationEvent(item);
       this.queue(event);
     }
-    this.highestSeenId = nextHighest;
   }
 
   /**
@@ -190,17 +205,26 @@ export const notificationBus = new NotificationBus();
  * `notificationBus.subscribe(listener)` directly, and the hook only handles
  * priming and incremental ingestion.
  */
-export function useNotificationBusIngest(feed: NotificationFeedItem[]) {
-  const hasPrimedRef = useRef(false);
+export function useNotificationBusIngest(
+  feed: NotificationFeedItem[],
+  ready = true,
+  /** Re-prime when this changes (pass the signed-in user's id). */
+  sessionKey: unknown = null,
+) {
+  const primedForRef = useRef<{ key: unknown } | null>(null);
 
   useEffect(() => {
-    if (!hasPrimedRef.current) {
-      notificationBus.primeFromInitialFeed(feed);
-      hasPrimedRef.current = true;
+    // Prime from the first feed that actually reflects the server. Priming
+    // from the empty pre-load state would make every historical item look
+    // new the moment the real feed arrives.
+    if (!ready) return;
+    if (primedForRef.current === null || primedForRef.current.key !== sessionKey) {
+      notificationBus.reprime(feed);
+      primedForRef.current = { key: sessionKey };
       return;
     }
     notificationBus.ingest(feed);
-  }, [feed]);
+  }, [feed, ready, sessionKey]);
 }
 
 /**

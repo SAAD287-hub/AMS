@@ -155,6 +155,7 @@ describe("decideProactiveAction", () => {
       state: "idle",
       history,
       now: NOW,
+      currentUserId: null,
     });
     expect(decision.action).toBe("drop");
     if (decision.action === "drop") {
@@ -172,6 +173,7 @@ describe("decideProactiveAction", () => {
       state: "idle",
       history,
       now: NOW,
+      currentUserId: null,
     });
     expect(decision.action).toBe("fire");
   });

@@ -4,8 +4,11 @@ import {
   getCopilotActionAccess,
 } from "./copilotPermissionContext";
 
+// CapabilityState is module-private, so derive it from the public signature.
+type CapabilityState = Parameters<typeof getCopilotActionAccess>[1]["capabilities"];
+
 describe("copilot permission context", () => {
-  const capabilities = {
+  const capabilities: CapabilityState = {
     modules: {
       categories: "view",
       items: "manage",
@@ -21,7 +24,7 @@ describe("copilot permission context", () => {
       available: ["fill_stock_details"],
       held: [],
     },
-  } as const;
+  };
 
   it("explains why a registered action is blocked by missing capability", () => {
     const access = getCopilotActionAccess(
@@ -56,7 +59,7 @@ describe("copilot permission context", () => {
         is_superuser: false,
         is_staff: true,
         groups_display: ["Inventory"],
-        assigned_locations: ["Main Store"],
+        assigned_locations: [1],
       },
       permissionValues,
       capabilities,

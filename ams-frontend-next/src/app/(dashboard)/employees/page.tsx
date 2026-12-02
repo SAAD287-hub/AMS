@@ -12,10 +12,21 @@ import { useAuth } from "@/contexts/AuthContext";
 import { ADMIN_PERMISSIONS } from "@/lib/adminPermissions";
 import { useClientPagination } from "@/lib/listPagination";
 import { Button } from "@/components/ui/button";
+import {
+  ALL_UNITS_KEY,
+  UNASSIGNED_KEY,
+  buildEmployeeUnits,
+  employeeInUnit,
+  groupEmployeesByUnit,
+  unitsByFamily,
+  type EmployeeUnit,
+} from "@/lib/employeeGrouping";
+import styles from "./employees.module.css";
 
 
 type Density = "compact" | "balanced" | "comfortable";
 type ViewMode = "table" | "grid";
+type GroupMode = "unit" | "none";
 
 interface LocationOption {
   id: number;
@@ -179,6 +190,72 @@ function LocationChips({ labels, max = 2 }: { labels: string[]; max?: number }) 
   );
 }
 
+function UnitRail({
+  units,
+  total,
+  selected,
+  onSelect,
+}: {
+  units: EmployeeUnit[];
+  total: number;
+  selected: string;
+  onSelect: (key: string) => void;
+}) {
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
+  const visible = q ? units.filter(unit => `${unit.name} ${unit.code}`.toLowerCase().includes(q)) : units;
+  const sections = unitsByFamily(visible);
+  const unassigned = visible.find(unit => unit.key === UNASSIGNED_KEY);
+
+  const row = (key: string, label: string, count: number, code?: string, muted?: boolean) => (
+    <button
+      key={key}
+      type="button"
+      className={styles.railItem}
+      aria-pressed={selected === key}
+      data-muted={muted ? "true" : undefined}
+      onClick={() => onSelect(key)}
+      title={code ? `${label} (${code})` : label}
+    >
+      <span className={styles.railName}>{label}</span>
+      {code ? <span className={styles.railCode}>{code}</span> : null}
+      <span className={styles.railCount}>{count}</span>
+    </button>
+  );
+
+  return (
+    <aside className={styles.rail} aria-label="Filter employees by unit">
+      <div className={styles.railHead}>
+        <span className="eyebrow">Units</span>
+        {units.length > 6 ? (
+          <input
+            className={styles.railSearch}
+            value={query}
+            onChange={event => setQuery(event.target.value)}
+            placeholder="Find a unit..."
+            aria-label="Find a unit"
+          />
+        ) : null}
+      </div>
+      <div className={styles.railList}>
+        {row(ALL_UNITS_KEY, "All employees", total)}
+        {sections.map(section => (
+          <div key={section.family} className={styles.railSection}>
+            <div className={styles.railSectionLabel}>{section.label}</div>
+            {section.units.map(unit => row(unit.key, unit.name, unit.total, unit.code))}
+          </div>
+        ))}
+        {unassigned ? (
+          <div className={styles.railSection}>
+            {row(unassigned.key, "Unassigned", unassigned.total, undefined, true)}
+          </div>
+        ) : null}
+        {q && sections.length === 0 && !unassigned ? <div className={styles.railEmpty}>No unit matches.</div> : null}
+      </div>
+    </aside>
+  );
+}
+
 function EmployeeModal({
   employee,
   locations,
@@ -312,6 +389,8 @@ export default function EmployeesPage() {
   const [statusFilter, setStatusFilter] = useState("active");
   const [density, setDensity] = useState<Density>("balanced");
   const [viewMode, setViewMode] = useState<ViewMode>("table");
+  const [unitFilter, setUnitFilter] = useState<string>(ALL_UNITS_KEY);
+  const [groupMode, setGroupMode] = useState<GroupMode>("unit");
 
   useEffect(() => {
     if (!authLoading && !canView) router.replace("/403");
@@ -343,11 +422,27 @@ export default function EmployeesPage() {
     if (!authLoading) void load();
   }, [authLoading, load]);
 
+  // Status narrows everything, including the rail counts; search and the
+  // selected unit only narrow the list, so the rail stays a stable map.
+  const statusFiltered = useMemo(() => employees.filter(employee => {
+    if (statusFilter === "active" && !employee.is_active) return false;
+    if (statusFilter === "inactive" && employee.is_active) return false;
+    return true;
+  }), [employees, statusFilter]);
+
+  const units = useMemo(() => buildEmployeeUnits(statusFiltered, locations), [statusFiltered, locations]);
+
+  // A unit that no longer has anyone (e.g. after a status change) falls back to all.
+  useEffect(() => {
+    if (unitFilter !== ALL_UNITS_KEY && !units.some(unit => unit.key === unitFilter)) {
+      setUnitFilter(ALL_UNITS_KEY);
+    }
+  }, [unitFilter, units]);
+
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return employees.filter(employee => {
-      if (statusFilter === "active" && !employee.is_active) return false;
-      if (statusFilter === "inactive" && employee.is_active) return false;
+    return statusFiltered.filter(employee => {
+      if (!employeeInUnit(employee, unitFilter)) return false;
       if (!q) return true;
       const hay = [
         employee.name,
@@ -358,9 +453,27 @@ export default function EmployeesPage() {
       ].filter(Boolean).join(" ").toLowerCase();
       return hay.includes(q);
     });
-  }, [employees, search, statusFilter]);
+  }, [statusFiltered, search, unitFilter]);
 
-  const pager = useClientPagination(filtered, PAGE_SIZE);
+  // One entry per (unit, employee) when grouped; someone in two units is
+  // listed under both, which is what "who works in X" needs.
+  const entries = useMemo(() => {
+    if (groupMode === "none") {
+      return filtered.map(employee => ({ key: `e:${employee.id}`, unit: null as EmployeeUnit | null, employee }));
+    }
+    return groupEmployeesByUnit(filtered, units, unitFilter).flatMap(group =>
+      group.employees.map(employee => ({ key: `${group.unit.key}:${employee.id}`, unit: group.unit as EmployeeUnit | null, employee })),
+    );
+  }, [filtered, groupMode, unitFilter, units]);
+
+  const groupSizes = useMemo(() => {
+    const sizes = new Map<string, number>();
+    for (const entry of entries) if (entry.unit) sizes.set(entry.unit.key, (sizes.get(entry.unit.key) ?? 0) + 1);
+    return sizes;
+  }, [entries]);
+
+  const pager = useClientPagination(entries, PAGE_SIZE, [search, statusFilter, unitFilter, groupMode]);
+  const selectedUnit = units.find(unit => unit.key === unitFilter) ?? null;
 
   const openCreate = () => {
     setModalError(null);
@@ -489,6 +602,17 @@ export default function EmployeesPage() {
                 />
               </div>
             </div>
+            <div className="filter-select-group">
+              <div className="chip-filter-label">Group</div>
+              <div className="seg" role="group" aria-label="Group employees">
+                <button type="button" className={"seg-btn" + (groupMode === "unit" ? " active" : "")} aria-pressed={groupMode === "unit"} onClick={() => setGroupMode("unit")}>
+                  By unit
+                </button>
+                <button type="button" className={"seg-btn" + (groupMode === "none" ? " active" : "")} aria-pressed={groupMode === "none"} onClick={() => setGroupMode("none")}>
+                  Flat list
+                </button>
+              </div>
+            </div>
           </div>
           <div className="filter-bar-right">
             <DensityToggle density={density} setDensity={setDensity} />
@@ -506,11 +630,14 @@ export default function EmployeesPage() {
           </div>
         </div>
 
+        <div className={styles.layout}>
+        <UnitRail units={units} total={statusFiltered.length} selected={unitFilter} onSelect={setUnitFilter} />
+        <div className={styles.main}>
         {viewMode === "table" ? (
           <div className="table-card">
             <div className="table-card-head">
               <div className="table-card-head-left">
-                <div className="eyebrow">Employees list</div>
+                <div className="eyebrow">{selectedUnit ? selectedUnit.name : "All employees"}</div>
                 <div className="table-count">
                   <span className="mono">{filtered.length}</span>
                   <span>of</span>
@@ -537,8 +664,22 @@ export default function EmployeesPage() {
                     <tr><td colSpan={7}><div className="empty-state">Loading employees...</div></td></tr>
                   ) : pager.pageItems.length === 0 ? (
                     <tr><td colSpan={7}><div className="empty-state">No employees found.</div></td></tr>
-                  ) : pager.pageItems.map(employee => (
-                    <tr key={employee.id}>
+                  ) : pager.pageItems.flatMap(({ key, unit, employee }, index) => {
+                    const previous = index > 0 ? pager.pageItems[index - 1].unit : null;
+                    const header = unit && (!previous || previous.key !== unit.key) ? (
+                      <tr key={`h:${key}`} className={styles.groupRow}>
+                        <td colSpan={7}>
+                          <span className={styles.groupName}>{unit.name}</span>
+                          {unit.code ? <span className={styles.groupCode}>{unit.code}</span> : null}
+                          <span className={styles.groupCount}>
+                            {groupSizes.get(unit.key) ?? 0} {(groupSizes.get(unit.key) ?? 0) === 1 ? "employee" : "employees"}
+                            {index === 0 && pager.pageStart > 1 && entries[pager.pageStart - 2]?.unit?.key === unit.key ? " (continued)" : ""}
+                          </span>
+                        </td>
+                      </tr>
+                    ) : null;
+                    const row = (
+                    <tr key={key}>
                       <td className="col-user">
                         <div className="user-cell">
                           <div>
@@ -576,12 +717,14 @@ export default function EmployeesPage() {
                         </div>
                       </td>
                     </tr>
-                  ))}
+                    );
+                    return header ? [header, row] : [row];
+                  })}
                 </tbody>
               </table>
             </div>
             <ListPagination
-              summary={formatListSummary(filtered.length, pager.pageStart, pager.pageEnd, "employee", "employees")}
+              summary={formatListSummary(entries.length, pager.pageStart, pager.pageEnd, "row", "rows")}
               page={pager.page}
               totalPages={pager.totalPages}
               onPrev={() => pager.setPage(current => Math.max(1, current - 1))}
@@ -592,8 +735,17 @@ export default function EmployeesPage() {
           <div className="users-grid">
             {isLoading ? <div className="empty-state">Loading employees...</div> : null}
             {!isLoading && pager.pageItems.length === 0 ? <div className="empty-state">No employees found.</div> : null}
-            {pager.pageItems.map(employee => (
-              <article key={employee.id} className="user-card">
+            {pager.pageItems.flatMap(({ key, unit, employee }, index) => {
+              const previous = index > 0 ? pager.pageItems[index - 1].unit : null;
+              const header = unit && (!previous || previous.key !== unit.key) ? (
+                <div key={`h:${key}`} className={styles.gridGroup}>
+                  <span className={styles.groupName}>{unit.name}</span>
+                  {unit.code ? <span className={styles.groupCode}>{unit.code}</span> : null}
+                  <span className={styles.groupCount}>{groupSizes.get(unit.key) ?? 0}</span>
+                </div>
+              ) : null;
+              const card = (
+              <article key={key} className="user-card">
                 <div className="user-card-head">
                   <div>
                     <div className="user-card-name">{employee.name}</div>
@@ -617,10 +769,12 @@ export default function EmployeesPage() {
                   </div>
                 </div>
               </article>
-            ))}
+              );
+              return header ? [header, card] : [card];
+            })}
             {!isLoading && pager.pageItems.length > 0 ? (
               <ListPagination
-                summary={formatListSummary(filtered.length, pager.pageStart, pager.pageEnd, "employee", "employees")}
+                summary={formatListSummary(entries.length, pager.pageStart, pager.pageEnd, "card", "cards")}
                 page={pager.page}
                 totalPages={pager.totalPages}
                 onPrev={() => pager.setPage(current => Math.max(1, current - 1))}
@@ -630,6 +784,8 @@ export default function EmployeesPage() {
             ) : null}
           </div>
         )}
+        </div>
+        </div>
       </main>
       <EmployeeModal
         employee={modalEmployee}

@@ -5,6 +5,7 @@ import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
   BarChart3,
   Bell,
   Boxes,
@@ -32,17 +33,14 @@ import styles from "./dashboard.module.css";
 type ApiList<T> = Page<T> | T[];
 type Tone = "blue" | "green" | "amber" | "red" | "violet" | "neutral";
 
-interface StockRecord {
-  id: number;
-  item_name?: string | null;
-  item_code?: string | null;
-  category_name?: string | null;
-  quantity?: number | string | null;
-  allocated_quantity?: number | string | null;
-  in_transit_quantity?: number | string | null;
-  available_quantity?: number | string | null;
-  location_name?: string | null;
-  last_updated?: string | null;
+/** `/api/inventory/distribution/summary/`: totals over every visible stock row. */
+interface StockSummary {
+  total: number;
+  available: number;
+  allocated: number;
+  in_transit: number;
+  records: number;
+  low_stock_records: number;
 }
 
 interface StockEntryItem {
@@ -98,7 +96,7 @@ interface DepreciationAssetRecord {
 }
 
 interface DashboardData {
-  stock: StockRecord[];
+  stock: StockSummary | null;
   stockEntries: StockEntryRecord[];
   inspections: InspectionRecord[];
   maintenance: MaintenanceWorkOrderRecord[];
@@ -111,7 +109,10 @@ interface MetricCard {
   tone: Tone;
   icon: React.ComponentType<{ "aria-hidden"?: boolean }>;
   trend?: string;
+  /** Where the number comes from; shown as the tile's tooltip. */
   scope: string;
+  /** The page that lists what the number counts. */
+  href: string;
 }
 
 interface AttentionItem {
@@ -155,7 +156,7 @@ const MODULES: Array<{
 ];
 
 const EMPTY_DATA: DashboardData = {
-  stock: [],
+  stock: null,
   stockEntries: [],
   inspections: [],
   maintenance: [],
@@ -171,6 +172,14 @@ let dashboardCache: { data: DashboardData; at: number; accessKey: string } | nul
 
 function normalizeList<T>(data: ApiList<T>) {
   return Array.isArray(data) ? data : data.results;
+}
+
+async function safeGet<T>(path: string) {
+  try {
+    return await apiFetch<T>(path);
+  } catch {
+    return null;
+  }
 }
 
 async function safeList<T>(path: string) {
@@ -216,11 +225,6 @@ function firstItemName(entry: StockEntryRecord) {
   if (!first) return entry.entry_type ? formatStockEntryKind(entry as StockEntryKindInput) : "Stock movement";
   const extra = (entry.items?.length ?? 0) > 1 ? ` +${(entry.items?.length ?? 1) - 1}` : "";
   return `${first}${extra}`;
-}
-
-function stockAllocated(row: StockRecord) {
-  if (row.allocated_quantity !== null && row.allocated_quantity !== undefined) return n(row.allocated_quantity);
-  return Math.max(0, n(row.quantity) - n(row.available_quantity) - n(row.in_transit_quantity));
 }
 
 interface ActivityMonth {
@@ -272,15 +276,16 @@ function capabilityTone(level: CapabilityLevel | null | undefined) {
   return "neutral";
 }
 
-function DonutChart({ available, allocated, transit, lowStock }: { available: number; allocated: number; transit: number; lowStock: number }) {
-  const total = Math.max(available + allocated + transit + lowStock, 1);
+function DonutChart({ total, available, allocated, transit }: { total: number; available: number; allocated: number; transit: number }) {
+  // Segments share the ring by units. Low stock is a count of rows, not
+  // units, so it is listed beside the ring instead of drawn on it.
+  const ringTotal = Math.max(available + allocated + transit, 1);
   const segments = [
     // Flat token colours. These were hardcoded hex pairs that survived any
     // palette change — #8b5cf6 in particular left stranded purple on the chart.
     { value: available, startColor: "var(--success)", endColor: "var(--success)", label: "Available", gid: "donut-gradient-available" },
     { value: allocated, startColor: "var(--cat-1)", endColor: "var(--cat-1)", label: "Allocated", gid: "donut-gradient-allocated" },
     { value: transit, startColor: "var(--warn)", endColor: "var(--warn)", label: "In transit", gid: "donut-gradient-transit" },
-    { value: lowStock, startColor: "var(--danger)", endColor: "var(--danger)", label: "Low stock", gid: "donut-gradient-low" },
   ];
   let offset = 25;
 
@@ -303,7 +308,7 @@ function DonutChart({ available, allocated, transit, lowStock }: { available: nu
         </defs>
         <circle cx="22" cy="22" r="15.915" fill="transparent" stroke="var(--surface-2)" strokeWidth="4.2" />
         {segments.map(segment => {
-          const dash = (segment.value / total) * 100;
+          const dash = (segment.value / ringTotal) * 100;
           if (segment.value <= 0 || dash <= 0.5) {
             // Skip tiny/zero segments to avoid stray round-cap dots.
             offset -= dash;
@@ -348,7 +353,8 @@ function ActivityChart({ rows }: { rows: ActivityMonth[] }) {
       </div>
       {rows.map(row => {
         const total = row.stock + row.inspections + row.maintenance + row.notifications;
-        const height = Math.max(44, Math.round((total / max) * 170));
+        // Empty months get a short stub so the axis still reads as a series.
+        const height = total === 0 ? 8 : Math.max(16, Math.round((total / max) * 112));
         const tooltip = `${row.month} - Stock: ${row.stock}, Inspections: ${row.inspections}, Maintenance: ${row.maintenance}, Notifications: ${row.notifications}`;
         return (
           <div key={row.month} className={styles.healthColumn} title={tooltip}>
@@ -371,26 +377,30 @@ function MetricCardView({ metric }: { metric: MetricCard }) {
   const Icon = metric.icon;
 
   return (
-    <section className={`${styles.metricCard} ${styles[`tone_${metric.tone}`]}`} data-tone={metric.tone}>
-      <div className={styles.metricTopRow}>
-        <div className={styles.metricIcon}>
-          <Icon aria-hidden />
-        </div>
-        <span className={styles.scopeChip}>{metric.scope}</span>
-      </div>
-      <div className={styles.metricBody}>
-        <div className={styles.metricLabel}>{metric.label}</div>
-        <div className={styles.metricValue}>{metric.value}</div>
-        {metric.trend ? (
-          <div className={styles.metricMeta}>
+    <Link
+      href={metric.href}
+      className={styles.metricCard}
+      data-tone={metric.tone}
+      title={metric.scope}
+      aria-label={`${metric.label}: ${metric.value}${metric.trend ? `, ${metric.trend}` : ""}`}
+    >
+      <span className={styles.metricIcon}>
+        <Icon aria-hidden />
+      </span>
+      <span className={styles.metricBody}>
+        <span className={styles.metricLabel}>{metric.label}</span>
+        <span className={styles.metricValueRow}>
+          <span className={styles.metricValue}>{metric.value}</span>
+          {metric.trend ? (
             <span className={styles.metricTrend}>
               <span className={styles.metricTrendDot} aria-hidden="true" />
               {metric.trend}
             </span>
-          </div>
-        ) : null}
-      </div>
-    </section>
+          ) : null}
+        </span>
+      </span>
+      <ArrowUpRight className={styles.metricArrow} aria-hidden />
+    </Link>
   );
 }
 
@@ -442,7 +452,7 @@ export default function DashboardPage() {
     async function load() {
       setIsLoading(true);
       const [stock, stockEntries, inspections, maintenance, depreciationAssets] = await Promise.all([
-        access.stock ? safeList<StockRecord>("/api/inventory/distribution/?page_size=500") : Promise.resolve([]),
+        access.stock ? safeGet<StockSummary>("/api/inventory/distribution/summary/") : Promise.resolve(null),
         access.stockEntries ? safeList<StockEntryRecord>("/api/inventory/stock-entries/?page_size=200") : Promise.resolve([]),
         access.inspections ? safeList<InspectionRecord>("/api/inventory/inspections/?page_size=200") : Promise.resolve([]),
         access.maintenance ? safeList<MaintenanceWorkOrderRecord>("/api/inventory/maintenance/work-orders/?page_size=200") : Promise.resolve([]),
@@ -463,12 +473,12 @@ export default function DashboardPage() {
   }, [access.depreciation, access.inspections, access.maintenance, access.stock, access.stockEntries, capabilitiesLoading]);
 
   const totals = useMemo(() => {
-    const stockTotal = data.stock.reduce((sum, row) => sum + n(row.quantity), 0);
-    const available = data.stock.reduce((sum, row) => sum + n(row.available_quantity), 0);
-    const allocated = data.stock.reduce((sum, row) => sum + stockAllocated(row), 0);
-    const transit = data.stock.reduce((sum, row) => sum + n(row.in_transit_quantity), 0);
-    const lowStock = data.stock.filter(row => n(row.quantity) > 0 && n(row.available_quantity) <= Math.max(1, Math.floor(n(row.quantity) * 0.2))).length;
-    const pendingAcknowledgements = data.stockEntries.filter(entry => includesStatus(entry.status, ["issued", "pending", "await", "draft"])).length;
+    const stockTotal = n(data.stock?.total);
+    const available = n(data.stock?.available);
+    const allocated = n(data.stock?.allocated);
+    const transit = n(data.stock?.in_transit);
+    const lowStock = n(data.stock?.low_stock_records);
+    const pendingAcknowledgements = data.stockEntries.filter(entry => entry.status === "PENDING_ACK").length;
     // Every stage between initiation and completion is waiting on someone.
     const inspectionWaiting = data.inspections.filter(inspection => !["DRAFT", "COMPLETED", "REJECTED"].includes(String(inspection.stage ?? "").toUpperCase()) && !includesStatus(inspection.status, ["complete", "approved", "closed", "cancel", "reject"])).length;
     const maintenanceOverdue = data.maintenance.filter(order => {
@@ -512,22 +522,33 @@ export default function DashboardPage() {
   }, [data.inspections, data.maintenance, data.stockEntries, feed]);
 
   const metrics: MetricCard[] = useMemo(() => {
+    // Assets are listed on Items; without that module, the next page that
+    // still shows stock (access.stock also covers these two).
+    const assetsHref = can("items", "view") ? "/items" : can("reports", "view") ? "/reports" : "/stock-entries";
+    // Stock goes in transit when a transfer is issued and stays there until
+    // the receiving store acknowledges it, so both counts live in that list.
+    const awaitingAckHref = "/stock-entries?status=PENDING_ACK";
+    const queueHref = access.inspections ? "/inspections" : access.maintenance ? "/maintenance" : "/notifications";
+    // A failed stock request must not read as "0 assets".
+    const stockFailed = !isLoading && data.stock === null;
+    const stockValue = (value: number) => (stockFailed ? "—" : fmtNumber(value));
     const base: MetricCard[] = [
       {
-        label: access.stock ? "Accessible assets" : "Accessible modules",
-        value: access.stock ? fmtNumber(totals.stockTotal) : fmtNumber(accessibleModuleCount),
+        label: access.stock ? "Total university assets" : "Accessible modules",
+        value: access.stock ? stockValue(totals.stockTotal) : fmtNumber(accessibleModuleCount),
         tone: "violet",
         icon: Boxes,
-        trend: access.stock ? "+ scoped" : undefined,
         scope: scopeLabel,
+        href: access.stock ? assetsHref : "#access-map",
       },
       {
         label: access.stock ? "In transit" : "Unread updates",
-        value: access.stock ? fmtNumber(totals.transit) : fmtNumber(totals.unread),
+        value: access.stock ? stockValue(totals.transit) : fmtNumber(totals.unread),
         tone: "blue",
         icon: Truck,
-        trend: totals.transit > 0 ? "active" : undefined,
+        trend: access.stock && totals.transit > 0 ? "active" : undefined,
         scope: access.stock ? "Live stock" : "Inbox",
+        href: access.stock && access.stockEntries ? awaitingAckHref : "/notifications",
       },
       {
         label: "Open alerts",
@@ -536,18 +557,20 @@ export default function DashboardPage() {
         icon: Bell,
         trend: totals.openAlerts > 0 ? "review" : "clear",
         scope: "Your scope",
+        href: "/notifications",
       },
       {
         label: access.stockEntries ? "Pending acknowledgements" : "Actionable queues",
         value: access.stockEntries ? fmtNumber(totals.pendingAcknowledgements) : fmtNumber(totals.inspectionWaiting + totals.maintenanceOverdue),
-        tone: totals.pendingAcknowledgements + totals.inspectionWaiting + totals.maintenanceOverdue > 0 ? "red" : "green",
+        tone: (access.stockEntries ? totals.pendingAcknowledgements : totals.inspectionWaiting + totals.maintenanceOverdue) > 0 ? "red" : "green",
         icon: ClipboardCheck,
-        trend: access.stockEntries ? "workflow" : undefined,
+        trend: access.stockEntries ? (totals.pendingAcknowledgements > 0 ? "waiting" : "clear") : undefined,
         scope: access.stockEntries ? getCapabilityLabel(modules["stock-entries"]) : scopeLabel,
+        href: access.stockEntries ? awaitingAckHref : queueHref,
       },
     ];
     return base;
-  }, [access.stock, access.stockEntries, accessibleModuleCount, modules, scopeLabel, totals]);
+  }, [access.inspections, access.maintenance, access.stock, access.stockEntries, accessibleModuleCount, can, data.stock, isLoading, modules, scopeLabel, totals]);
 
   const attentionItems: AttentionItem[] = useMemo(() => {
     const items: AttentionItem[] = [];
@@ -735,12 +758,15 @@ export default function DashboardPage() {
         </section>
 
         <div className={styles.dashboardStack} aria-busy={isBusy}>
-          <section className={styles.metricGrid} aria-label="Dashboard summary">
-            {metrics.map(metric => <MetricCardView key={metric.label} metric={metric} />)}
-          </section>
+          <nav className={styles.metricWrap} aria-label="Dashboard summary">
+            <div className={styles.metricGrid}>
+              {metrics.map(metric => <MetricCardView key={metric.label} metric={metric} />)}
+            </div>
+          </nav>
 
+          <div className={styles.mainWrap}>
           <section className={styles.mainGrid}>
-            <div className="card">
+            <div className={`card ${styles.activityCard}`}>
               <header className="card-head">
                 <h3>Accessible activity by month</h3>
               </header>
@@ -755,24 +781,26 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="card">
+            <div className={`card ${styles.stockCard}`}>
               <header className="card-head">
                 <h3>Stock status</h3>
                 <span className="head-meta">{access.stock ? "Live stock" : "Limited"}</span>
               </header>
-              <div className="card-body">
+              <div className={`card-body ${styles.stockStatusCard}`}>
                 <div className={styles.stockStatusBody}>
                   <DonutChart
+                    total={totals.stockTotal}
                     available={totals.available}
                     allocated={totals.allocated}
                     transit={totals.transit}
-                    lowStock={totals.lowStock}
                   />
                   <div className={styles.donutLegend}>
                     <span><i className={styles.dotGood} />Available <strong>{fmtNumber(totals.available)}</strong></span>
                     <span><i className={styles.dotBlue} />Allocated <strong>{fmtNumber(totals.allocated)}</strong></span>
                     <span><i className={styles.dotFair} />In transit <strong>{fmtNumber(totals.transit)}</strong></span>
-                    <span><i className={styles.dotCritical} />Low stock <strong>{fmtNumber(totals.lowStock)}</strong></span>
+                    <span className={styles.legendRows} title="Stock rows whose available units are at or below 20% of what they hold">
+                      <AlertTriangle aria-hidden />Low-stock rows <strong>{fmtNumber(totals.lowStock)}</strong>
+                    </span>
                   </div>
                 </div>
                 {!access.stock ? (
@@ -781,7 +809,7 @@ export default function DashboardPage() {
               </div>
             </div>
 
-            <div className="card">
+            <div className={`card ${styles.attentionCard}`}>
               <header className="card-head">
                 <h3>Needs attention</h3>
                 <span className="head-meta">{fmtNumber(attentionItems.reduce((sum, item) => sum + item.count, 0))} open</span>
@@ -806,7 +834,9 @@ export default function DashboardPage() {
             </div>
           </section>
 
-          <section className="card">
+          </div>
+
+          <section className="card" id="access-map">
             <header className="card-head">
               <h3>Your access map</h3>
               <Link href="/roles" className={styles.inlineLink}>

@@ -38,7 +38,6 @@ import {
   formatInspectionDateShort,
   type InspectionRecord,
   type InspectionLocationOption,
-  type InspectionStage,
   INSPECTION_STAGE_LABELS,
   normalizeInspectionList,
   relTime,
@@ -48,7 +47,21 @@ import {
   buildInspectionWorkflowContext,
 } from "@/lib/copilotPageContext";
 import { Button } from "@/components/ui/button";
-
+import {
+  dayInRange,
+  DEFAULT_INSPECTION_DATE_FIELD,
+  INSPECTION_DATE_FIELDS,
+  INSPECTION_SECTIONS,
+  inspectionDayKey,
+  inspectionSectionForStage,
+  IN_PROGRESS_STAGES,
+  isInspectionDateField,
+  isInspectionSection,
+  sectionFromStageParam,
+  type InspectionDateField,
+  type InspectionSection,
+} from "@/lib/inspectionListFilters";
+import styles from "./inspections.module.css";
 
 const busyActionStyle = { opacity: 0.75, cursor: "wait" } as const;
 const unavailableActionStyle = {
@@ -380,21 +393,16 @@ export default function InspectionsPage() {
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [stageFilter, setStageFilter] = useState<string>(() => {
-    const stageParam = searchParams.get("stage");
-    return stageParam &&
-      [
-        "DRAFT",
-        "STOCK_DETAILS",
-        "CENTRAL_REGISTER",
-        "FINANCE_REVIEW",
-        "SIGNED_CERTIFICATE",
-        "COMPLETED",
-        "REJECTED",
-      ].includes(stageParam)
-      ? stageParam
-      : "all";
-  });
+  const [section, setSection] = useState<InspectionSection>(
+    () => sectionFromStageParam(searchParams.get("stage")).section,
+  );
+  const [stageFilter, setStageFilter] = useState<string>(
+    () => sectionFromStageParam(searchParams.get("stage")).stage,
+  );
+  const [dateField, setDateField] = useState<InspectionDateField>(DEFAULT_INSPECTION_DATE_FIELD);
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const dateActive = Boolean(dateFrom || dateTo);
   const [density, setDensity] = useState<
     "compact" | "balanced" | "comfortable"
   >("balanced");
@@ -527,24 +535,16 @@ export default function InspectionsPage() {
   }, [capsLoading, canView, loadInspections, router]);
 
   useEffect(() => {
-    const stageParam = searchParams.get("stage");
-    if (
-      stageParam &&
-      [
-        "DRAFT",
-        "STOCK_DETAILS",
-        "CENTRAL_REGISTER",
-        "FINANCE_REVIEW",
-        "SIGNED_CERTIFICATE",
-        "COMPLETED",
-        "REJECTED",
-      ].includes(stageParam)
-    ) {
-      setStageFilter(stageParam);
-      return;
-    }
-    setStageFilter("all");
+    const next = sectionFromStageParam(searchParams.get("stage"));
+    setSection(next.section);
+    setStageFilter(next.stage);
   }, [searchParams]);
+
+  const changeSection = useCallback((next: InspectionSection) => {
+    setSection(next);
+    // The stage filter only narrows "In progress"; the other sections are one stage each.
+    setStageFilter("all");
+  }, []);
 
   const handleSave = useCallback(async () => {
     await loadInspections({ showLoading: false });
@@ -609,7 +609,9 @@ export default function InspectionsPage() {
     );
   }, [locationOptions, user?.assigned_locations, user?.is_superuser]);
 
-  const filtered = useMemo(() => {
+  // Search, location and date apply to every section, so the section counts
+  // show where the matches are.
+  const matching = useMemo(() => {
     const query = search.trim().toLowerCase();
     const selectedLocationSet = new Set(selectedLocationIds.map((id) => Number(id)));
     return inspections.filter((inspection) => {
@@ -619,14 +621,31 @@ export default function InspectionsPage() {
       ) {
         return false;
       }
-      if (stageFilter !== "all" && inspection.stage !== stageFilter)
+      if (!dayInRange(inspectionDayKey(inspection, dateField), dateFrom, dateTo)) {
         return false;
+      }
       if (!query) return true;
       const haystack =
         `${inspection.contract_no} ${inspection.indent_no} ${inspection.contractor_name} ${inspection.department_name}`.toLowerCase();
       return haystack.includes(query);
     });
-  }, [inspections, search, selectedLocationIds, stageFilter]);
+  }, [inspections, search, selectedLocationIds, dateField, dateFrom, dateTo]);
+
+  const sectionCounts = useMemo(() => {
+    const counts: Record<InspectionSection, number> = { in_progress: 0, completed: 0, cancelled: 0 };
+    for (const inspection of matching) counts[inspectionSectionForStage(inspection.stage)] += 1;
+    return counts;
+  }, [matching]);
+
+  const filtered = useMemo(
+    () =>
+      matching.filter(
+        (inspection) =>
+          inspectionSectionForStage(inspection.stage) === section &&
+          (section !== "in_progress" || stageFilter === "all" || inspection.stage === stageFilter),
+      ),
+    [matching, section, stageFilter],
+  );
 
   const {
     page,
@@ -637,8 +656,12 @@ export default function InspectionsPage() {
     setPage,
   } = useClientPagination(filtered, INSPECTIONS_PAGE_SIZE, [
     search,
+    section,
     stageFilter,
     selectedLocationIds.join("|"),
+    dateField,
+    dateFrom,
+    dateTo,
   ]);
 
   const inspectionListControls = useCopilotListControls({
@@ -653,29 +676,60 @@ export default function InspectionsPage() {
         setValue: value => setSearch(String(value ?? "")),
       },
       {
+        name: "section",
+        type: "enum",
+        defaultValue: "in_progress",
+        label: "Section",
+        description: "Which list is shown: in-progress, completed, or cancelled/rejected inspections.",
+        options: INSPECTION_SECTIONS.map(({ value, label }) => ({ value, label })),
+        setValue: value => changeSection(isInspectionSection(value) ? value : "in_progress"),
+      },
+      {
         name: "stage",
         type: "enum",
         defaultValue: "all",
         label: "Stage",
+        description: "Narrows the In progress section to one workflow stage. Setting a stage switches to In progress.",
         options: [
           { value: "all", label: "All stages" },
-          ...([
-            "DRAFT",
-            "STOCK_DETAILS",
-            "CENTRAL_REGISTER",
-            "FINANCE_REVIEW",
-            "SIGNED_CERTIFICATE",
-            "COMPLETED",
-            "REJECTED",
-          ] as InspectionStage[]).map((stage) => ({
+          ...IN_PROGRESS_STAGES.map((stage) => ({
             value: stage,
-            label:
-              stage === "REJECTED"
-                ? "Rejected / Cancelled"
-                : INSPECTION_STAGE_LABELS[stage],
+            label: INSPECTION_STAGE_LABELS[stage],
           })),
         ],
-        setValue: value => setStageFilter(String(value ?? "all")),
+        setValue: value => {
+          const next = String(value ?? "all");
+          if ((IN_PROGRESS_STAGES as string[]).includes(next)) {
+            setSection("in_progress");
+            setStageFilter(next);
+          } else {
+            setStageFilter("all");
+          }
+        },
+      },
+      {
+        name: "date_field",
+        type: "enum",
+        defaultValue: DEFAULT_INSPECTION_DATE_FIELD,
+        label: "Date by",
+        options: INSPECTION_DATE_FIELDS.map(({ value, label }) => ({ value, label })),
+        setValue: value => setDateField(isInspectionDateField(value) ? value : DEFAULT_INSPECTION_DATE_FIELD),
+      },
+      {
+        name: "date_from",
+        type: "string",
+        defaultValue: "",
+        label: "From date",
+        description: "Inclusive start day, YYYY-MM-DD. For a single day set date_from and date_to to the same day.",
+        setValue: value => setDateFrom(String(value ?? "")),
+      },
+      {
+        name: "date_to",
+        type: "string",
+        defaultValue: "",
+        label: "To date",
+        description: "Inclusive end day, YYYY-MM-DD.",
+        setValue: value => setDateTo(String(value ?? "")),
       },
       {
         name: "location_ids",
@@ -712,8 +766,13 @@ export default function InspectionsPage() {
     filteredTotal: filtered.length,
     filters: {
       search: search || null,
+      section,
+      section_counts: sectionCounts,
       stage: stageFilter,
       location_ids: selectedLocationIds,
+      date_field: dateField,
+      date_from: dateFrom || null,
+      date_to: dateTo || null,
     },
     pagination: { page, pageSize: INSPECTIONS_PAGE_SIZE, totalPages },
     rows: pagedInspections.map((i) => ({
@@ -747,8 +806,13 @@ export default function InspectionsPage() {
     filtered.length,
     pagedInspections,
     search,
+    section,
+    sectionCounts,
     stageFilter,
     selectedLocationIds,
+    dateField,
+    dateFrom,
+    dateTo,
     inspectionListControls,
     canCancelInspection,
     canFilterByLocation,
@@ -866,35 +930,71 @@ export default function InspectionsPage() {
                 </button>
               )}
             </label>
+            {section === "in_progress" ? (
+              <div className="filter-select-group">
+                <div className="chip-filter-label">Stage</div>
+                <div className="filter-select-wrap">
+                  <ThemedSelect
+                    value={stageFilter}
+                    onChange={setStageFilter}
+                    size="compact"
+                    ariaLabel="Filter in-progress inspections by stage"
+                    options={[
+                      { value: "all", label: "All stages" },
+                      ...IN_PROGRESS_STAGES.map((stage) => ({
+                        value: stage,
+                        label: INSPECTION_STAGE_LABELS[stage],
+                      })),
+                    ]}
+                  />
+                </div>
+              </div>
+            ) : null}
             <div className="filter-select-group">
-              <div className="chip-filter-label">Stage</div>
-              <div className="filter-select-wrap">
+              <div className="chip-filter-label">Date</div>
+              <div className={styles.dateField}>
                 <ThemedSelect
-                  value={stageFilter}
-                  onChange={setStageFilter}
+                  value={dateField}
+                  onChange={(value) => setDateField(isInspectionDateField(value) ? value : DEFAULT_INSPECTION_DATE_FIELD)}
                   size="compact"
-                  ariaLabel="Filter inspection certificates by stage"
-                  options={[
-                    { value: "all", label: "All stages" },
-                    ...(
-                      [
-                        "DRAFT",
-                        "STOCK_DETAILS",
-                        "CENTRAL_REGISTER",
-                        "FINANCE_REVIEW",
-                        "SIGNED_CERTIFICATE",
-                        "COMPLETED",
-                        "REJECTED",
-                      ] as InspectionStage[]
-                    ).map((stage) => ({
-                      value: stage,
-                      label:
-                        stage === "REJECTED"
-                          ? "Rejected / Cancelled"
-                          : INSPECTION_STAGE_LABELS[stage],
-                    })),
-                  ]}
+                  ariaLabel="Which date to filter by"
+                  options={INSPECTION_DATE_FIELDS}
                 />
+              </div>
+              <div className={styles.dateRange}>
+                <input
+                  type="date"
+                  className={styles.dateInput}
+                  value={dateFrom}
+                  max={dateTo || undefined}
+                  onChange={(event) => setDateFrom(event.target.value)}
+                  aria-label="From date"
+                  title="From"
+                />
+                <span aria-hidden="true">–</span>
+                <input
+                  type="date"
+                  className={styles.dateInput}
+                  value={dateTo}
+                  min={dateFrom || undefined}
+                  onChange={(event) => setDateTo(event.target.value)}
+                  aria-label="To date"
+                  title="To"
+                />
+                {dateActive ? (
+                  <button
+                    type="button"
+                    className={styles.dateClear}
+                    onClick={() => {
+                      setDateFrom("");
+                      setDateTo("");
+                    }}
+                    aria-label="Clear date filter"
+                    title="Clear dates"
+                  >
+                    ×
+                  </button>
+                ) : null}
               </div>
             </div>
             {canFilterByLocation ? (
@@ -938,14 +1038,22 @@ export default function InspectionsPage() {
 
         <div className="table-card">
           <div className="table-card-head">
-            <div className="table-card-head-left">
-              <div className="eyebrow">Inspections list</div>
-              <div className="table-count">
-                <span className="mono">{filtered.length}</span>
-                <span>of</span>
-                <span className="mono">{inspections.length}</span>
-                <span>certificates</span>
-              </div>
+            <div className={styles.sections} role="tablist" aria-label="Inspection sections">
+              {INSPECTION_SECTIONS.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="tab"
+                  aria-selected={section === value}
+                  className={styles.sectionTab}
+                  data-section={value}
+                  onClick={() => changeSection(value)}
+                >
+                  <span className={styles.sectionDot} aria-hidden="true" />
+                  {label}
+                  <span className={styles.sectionCount}>{sectionCounts[value]}</span>
+                </button>
+              ))}
             </div>
           </div>
           <div className="h-scroll">
@@ -1003,7 +1111,13 @@ export default function InspectionsPage() {
                           fontSize: 13,
                         }}
                       >
-                        No inspection certificates match the current filters.
+                        {matching.length === inspections.length && stageFilter === "all"
+                          ? section === "completed"
+                            ? "No completed inspections yet."
+                            : section === "cancelled"
+                              ? "No cancelled or rejected inspections."
+                              : "No inspections in progress."
+                          : "No inspections in this section match the current filters."}
                       </div>
                     </td>
                   </tr>

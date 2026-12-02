@@ -27,7 +27,7 @@ describe("apiFetch", () => {
 
     await expect(apiFetch("/api/inventory/locations/2/", { method: "DELETE" }))
       .rejects
-      .toMatchObject<ApiError>({
+      .toMatchObject({
         status: 400,
         message: "This location has stock registers. This location is used in stock entries.",
         body: {
@@ -37,7 +37,7 @@ describe("apiFetch", () => {
             "This location is used in stock entries.",
           ],
         },
-      });
+      } satisfies Partial<ApiError>);
   });
 
   it("adds CSRF headers without forcing a multipart content type", async () => {

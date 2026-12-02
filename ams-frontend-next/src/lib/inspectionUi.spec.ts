@@ -18,7 +18,59 @@ import {
   getSignedCertificates,
   hasSignedCertificate,
   requiresDepartmentalStockStage,
+  type InspectionItemRecord,
 } from "./inspectionUi";
+
+type WorkflowStepsInput = Parameters<typeof getInspectionWorkflowSteps>[0];
+
+/** Workflow input with no actors or timestamps recorded; tests override only what they assert on. */
+function makeWorkflowInput(
+  overrides: Partial<WorkflowStepsInput> &
+    Pick<WorkflowStepsInput, "department_hierarchy_level" | "stage" | "rejection_stage">,
+): WorkflowStepsInput {
+  return {
+    created_at: "2026-04-26T10:00:00Z",
+    updated_at: "2026-04-26T10:00:00Z",
+    initiated_at: null,
+    initiated_by_name: null,
+    initiated_by: null,
+    stock_filled_by: null,
+    stock_filled_by_name: null,
+    stock_filled_at: null,
+    central_store_filled_by: null,
+    central_store_filled_by_name: null,
+    central_store_filled_at: null,
+    finance_reviewed_by: null,
+    finance_reviewed_by_name: null,
+    finance_reviewed_at: null,
+    ...overrides,
+  };
+}
+
+/** A blank inspection line item; tests override only the fields under test. */
+function makeItem(overrides: Partial<InspectionItemRecord>): InspectionItemRecord {
+  return {
+    item: null,
+    item_description: "",
+    item_specifications: "",
+    tendered_quantity: 0,
+    accepted_quantity: 0,
+    rejected_quantity: 0,
+    unit_price: 0,
+    remarks: "",
+    stock_register: null,
+    stock_register_no: "",
+    stock_register_page_no: "",
+    stock_entry_date: "",
+    central_register: null,
+    central_register_no: "",
+    central_register_page_no: "",
+    batch_number: "",
+    manufactured_date: "",
+    expiry_date: "",
+    ...overrides,
+  };
+}
 
 describe("inspection UI helpers", () => {
   it("treats non-root departments as requiring stock details", () => {
@@ -38,11 +90,11 @@ describe("inspection UI helpers", () => {
 
   it("builds the departmental workflow in order and marks the current step", () => {
     expect(
-      getInspectionWorkflowSteps({
+      getInspectionWorkflowSteps(makeWorkflowInput({
         department_hierarchy_level: 2,
         stage: "STOCK_DETAILS",
         rejection_stage: null,
-      }).map(step => [step.key, step.state]),
+      })).map(step => [step.key, step.state]),
     ).toEqual([
       ["DRAFT", "complete"],
       ["STOCK_DETAILS", "current"],
@@ -55,11 +107,11 @@ describe("inspection UI helpers", () => {
 
   it("builds the main-university workflow without the stock-details stage", () => {
     expect(
-      getInspectionWorkflowSteps({
+      getInspectionWorkflowSteps(makeWorkflowInput({
         department_hierarchy_level: 0,
         stage: "CENTRAL_REGISTER",
         rejection_stage: null,
-      }).map(step => [step.key, step.state]),
+      })).map(step => [step.key, step.state]),
     ).toEqual([
       ["DRAFT", "complete"],
       ["CENTRAL_REGISTER", "current"],
@@ -71,11 +123,11 @@ describe("inspection UI helpers", () => {
 
   it("marks the rejection source step instead of pretending later stages completed", () => {
     expect(
-      getInspectionWorkflowSteps({
+      getInspectionWorkflowSteps(makeWorkflowInput({
         department_hierarchy_level: 2,
         stage: "REJECTED",
         rejection_stage: "FINANCE_REVIEW",
-      }).map(step => [step.key, step.state]),
+      })).map(step => [step.key, step.state]),
     ).toEqual([
       ["DRAFT", "complete"],
       ["STOCK_DETAILS", "complete"],
@@ -400,7 +452,7 @@ describe("inspection UI helpers", () => {
     expect(
       getInspectionRegisterDetailRows({
         items: [
-          {
+          makeItem({
             item_description: "Dell Latitude",
             item_name: "Dell Latitude",
             accepted_quantity: 2,
@@ -411,8 +463,8 @@ describe("inspection UI helpers", () => {
             central_register_name: "CENT-RAW-1",
             central_register_no: "",
             central_register_page_no: "8",
-          },
-          {
+          }),
+          makeItem({
             item_description: "Desk Chair",
             item_name: "Desk Chair",
             accepted_quantity: 0,
@@ -423,8 +475,8 @@ describe("inspection UI helpers", () => {
             central_register_name: "CENT-RAW-2",
             central_register_no: "",
             central_register_page_no: "9",
-          },
-          {
+          }),
+          makeItem({
             item_description: "Optical Mouse",
             item_name: "Optical Mouse",
             accepted_quantity: 1,
@@ -435,7 +487,7 @@ describe("inspection UI helpers", () => {
             central_register_name: "",
             central_register_no: "CENT-RAW-3",
             central_register_page_no: "11",
-          },
+          }),
         ],
       }),
     ).toEqual([
@@ -460,24 +512,24 @@ describe("inspection UI helpers", () => {
     expect(
       getInspectionValueTotals({
         items: [
-          {
+          makeItem({
             tendered_quantity: 5,
             accepted_quantity: 4,
             rejected_quantity: 1,
             unit_price: "123.50",
-          },
-          {
+          }),
+          makeItem({
             tendered_quantity: 2,
             accepted_quantity: 2,
             rejected_quantity: 0,
             unit_price: 10.25,
-          },
-          {
+          }),
+          makeItem({
             tendered_quantity: 1,
             accepted_quantity: 0,
             rejected_quantity: 1,
             unit_price: "invalid",
-          },
+          }),
         ],
       }),
     ).toEqual({
@@ -492,30 +544,30 @@ describe("inspection UI helpers", () => {
       getInspectionRegisterCoverage({
         department_hierarchy_level: 2,
         items: [
-          {
+          makeItem({
             stock_register_name: "ITS-2026",
             stock_register_no: "RAW-001",
             stock_register_page_no: "22",
             central_register_name: "CENT-2026",
             central_register_no: "C-001",
             central_register_page_no: "11",
-          },
-          {
+          }),
+          makeItem({
             stock_register_name: "",
             stock_register_no: "",
             stock_register_page_no: "",
             central_register_name: "CENT-2026",
             central_register_no: "C-001",
             central_register_page_no: "14",
-          },
-          {
+          }),
+          makeItem({
             stock_register_name: "ITS-2026",
             stock_register_no: "RAW-001",
             stock_register_page_no: "40",
             central_register_name: "",
             central_register_no: "",
             central_register_page_no: "",
-          },
+          }),
         ],
       }),
     ).toEqual({

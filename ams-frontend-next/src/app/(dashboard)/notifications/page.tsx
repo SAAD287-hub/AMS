@@ -1,13 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   Bell,
   ClipboardList,
   type LucideIcon,
+  MailIcon,
+  MailOpenIcon,
   ShieldAlert,
+  XIcon,
 } from "lucide-react";
 import { Topbar } from "@/components/Topbar";
 import { useNotifications, type NotificationAlertRecord, type NotificationFeedItem } from "@/contexts/NotificationsContext";
@@ -88,39 +91,73 @@ function NotificationAlertRow({ alert }: { alert: NotificationAlertRecord }) {
   );
 }
 
-function NotificationFeedRow({ item, onOpen }: { item: NotificationFeedItem; onOpen: (item: NotificationFeedItem) => void }) {
+function NotificationFeedRow({
+  item,
+  onOpen,
+  onToggleRead,
+  onRemove,
+}: {
+  item: NotificationFeedItem;
+  onOpen: (item: NotificationFeedItem) => void;
+  onToggleRead: (item: NotificationFeedItem) => void;
+  onRemove: (item: NotificationFeedItem) => void;
+}) {
   const display = buildNotificationFeedDisplay(item);
   const content = (
-    <>
-      <NotificationAvatar label={display.avatarLabel} severity={item.severity} unread={!item.is_read} />
-      <span className="tb-notify-copy">
-        <span className="tb-notify-line">
-          <strong>{display.headline}</strong>
-          {!item.is_read ? <span className="tb-notify-unread-dot" aria-hidden="true" /> : null}
-        </span>
-        {display.preview ? <span className="tb-notify-preview">{display.preview}</span> : null}
-        <NotificationMeta parts={display.metaParts} />
+    <span className="tb-notify-copy">
+      <span className="tb-notify-line">
+        <strong>{display.headline}</strong>
+        {!item.is_read ? <span className="tb-notify-unread-dot" aria-hidden="true" /> : null}
       </span>
-    </>
+      {display.preview ? <span className="tb-notify-preview">{display.preview}</span> : null}
+      <NotificationMeta parts={display.metaParts} />
+    </span>
   );
 
-  if (item.href) {
-    return (
-      <Link href={item.href} className={`tb-notify-row ${notificationToneClass(item.severity)}${item.is_read ? " is-read" : ""}`} onClick={() => onOpen(item)}>
-        {content}
-      </Link>
-    );
-  }
-
   return (
-    <button type="button" className={`tb-notify-row ${notificationToneClass(item.severity)}${item.is_read ? " is-read" : ""}`} onClick={() => onOpen(item)}>
-      {content}
-    </button>
+    <div className={`tb-notify-row has-dismiss has-row-actions ${notificationToneClass(item.severity)}${item.is_read ? " is-read" : " is-unread"}`}>
+      <NotificationAvatar label={display.avatarLabel} severity={item.severity} unread={!item.is_read} />
+      {item.href ? (
+        <Link href={item.href} className="tb-notify-main" onClick={() => onOpen(item)}>{content}</Link>
+      ) : (
+        <button type="button" className="tb-notify-main" onClick={() => onOpen(item)}>{content}</button>
+      )}
+      <span className="tb-notify-row-actions">
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="tb-notify-dismiss tb-notify-read-toggle"
+          onClick={() => onToggleRead(item)}
+          aria-label={item.is_read ? `Mark ${item.title} as unread` : `Mark ${item.title} as read`}
+          title={item.is_read ? "Mark as unread" : "Mark as read"}
+        >
+          {item.is_read ? <MailIcon aria-hidden="true" /> : <MailOpenIcon aria-hidden="true" />}
+        </Button>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          className="tb-notify-dismiss"
+          onClick={() => onRemove(item)}
+          aria-label={`Remove ${item.title}`}
+          title="Remove"
+        >
+          <XIcon aria-hidden="true" />
+        </Button>
+      </span>
+    </div>
   );
 }
 
 export default function NotificationsPage() {
-  const { summary, alerts, feed, isPanelLoading, isPanelRefreshing, loadPanelData, refreshSummary, markRead, markAllRead, clearFeed } = useNotifications();
+  const { summary, alerts, feed, isPanelLoading, isPanelRefreshing, loadPanelData, loadUnread, refreshSummary, markRead, markUnread, dismissNotification, markAllRead, clearFeed } = useNotifications();
+  const [feedFilter, setFeedFilter] = useState<"all" | "unread">("all");
+  useEffect(() => {
+    if (feedFilter === "unread") void loadUnread();
+  }, [feedFilter, loadUnread]);
+  const visibleFeed = useMemo(
+    () => (feedFilter === "unread" ? feed.filter(item => !item.is_read) : feed),
+    [feed, feedFilter],
+  );
 
   useEffect(() => {
     void loadPanelData();
@@ -151,6 +188,10 @@ export default function NotificationsPage() {
     if (!item.is_read) {
       void markRead(item.id);
     }
+  };
+
+  const handleToggleRead = (item: NotificationFeedItem) => {
+    void (item.is_read ? markUnread(item.id) : markRead(item.id));
   };
 
   return (
@@ -240,6 +281,20 @@ export default function NotificationsPage() {
                 </div>
               </div>
               <div className="notifications-section-actions">
+                <div className="seg" role="tablist" aria-label="Show">
+                  {(["all", "unread"] as const).map(option => (
+                    <button
+                      key={option}
+                      type="button"
+                      role="tab"
+                      aria-selected={feedFilter === option}
+                      className={"seg-btn" + (feedFilter === option ? " active" : "")}
+                      onClick={() => setFeedFilter(option)}
+                    >
+                      {option === "all" ? "All" : `Unread${summary.unread_notifications > 0 ? ` (${summary.unread_notifications})` : ""}`}
+                    </button>
+                  ))}
+                </div>
                 <Button type="button" variant="ghost" size="xs" onClick={() => void markAllRead()} disabled={summary.unread_notifications === 0}>
                   Mark all read
                 </Button>
@@ -249,16 +304,24 @@ export default function NotificationsPage() {
               </div>
             </div>
             <div className="notifications-section-body">
-              {isPanelLoading ? (
+              {isPanelLoading && feed.length === 0 ? (
                 <div className="tb-notify-empty">Loading notifications...</div>
-              ) : feed.length > 0 ? (
+              ) : visibleFeed.length > 0 ? (
                 <div className="tb-notify-list">
-                  {feed.map(item => (
-                    <NotificationFeedRow key={item.id} item={item} onOpen={handleOpenNotification} />
+                  {visibleFeed.map(item => (
+                    <NotificationFeedRow
+                      key={item.id}
+                      item={item}
+                      onOpen={handleOpenNotification}
+                      onToggleRead={handleToggleRead}
+                      onRemove={item => void dismissNotification(item.id)}
+                    />
                   ))}
                 </div>
               ) : (
-                <div className="tb-notify-empty">No notification updates are stored right now.</div>
+                <div className="tb-notify-empty">
+                  {feedFilter === "unread" && feed.length > 0 ? "You're all caught up." : "No notification updates are stored right now."}
+                </div>
               )}
             </div>
           </section>

@@ -1482,7 +1482,8 @@ html[data-theme="dark"] .sb-group-label::after {
  * stays interactive. Animates in/out so a burst of three doesn't snap. */
 .ams-toast-host {
   position: fixed;
-  top: 16px;
+  /* Below the topbar, so a toast never covers the bell it relates to. */
+  top: 68px;
   right: 16px;
   z-index: 1050;
   display: flex;
@@ -1534,7 +1535,19 @@ html[data-theme="dark"] .sb-group-label::after {
   align-items: flex-start;
   gap: 9px;
   min-width: 0;
+  flex: 1 1 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
   cursor: pointer;
+}
+.ams-toast-body:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+  border-radius: 6px;
 }
 
 .ams-toast-icon {
@@ -2027,6 +2040,93 @@ html[data-theme="dark"] .sb-group-label::after {
   text-align: center;
   color: var(--muted);
   font-size: 12.5px;
+}
+
+/* ── Read / unread, desktop-inbox style ─────────────────────────────────
+   Unread: tinted row, accent rail, bold headline, dot. Read: plain row,
+   regular weight, muted. Row actions (read toggle, remove) appear on hover
+   or keyboard focus so the list stays calm. */
+.tb-notify-row.has-row-actions {
+  grid-template-columns: 34px minmax(0, 1fr) auto;
+  position: relative;
+}
+.tb-notify-row.is-unread {
+  background: color-mix(in oklch, var(--primary) 6%, var(--card));
+}
+.tb-notify-row.is-unread::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 12px;
+  bottom: 12px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary);
+}
+.tb-notify-row.is-unread:hover {
+  background: color-mix(in oklch, var(--primary) 9%, var(--card));
+}
+.tb-notify-row.is-read .tb-notify-line,
+.tb-notify-row.is-read .tb-notify-line strong {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+.tb-notify-row.is-read .tb-notify-preview {
+  color: var(--muted);
+}
+.tb-notify-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity var(--t-fast);
+}
+.tb-notify-row:hover .tb-notify-row-actions,
+.tb-notify-row:focus-within .tb-notify-row-actions {
+  opacity: 1;
+}
+@media (hover: none) {
+  .tb-notify-row-actions { opacity: 1; }
+}
+.tb-notify-read-toggle:hover {
+  color: var(--primary);
+}
+.tb-tab-count.is-unread {
+  background: var(--primary);
+  color: var(--primary-ink, white);
+}
+.tb-notify-desktop-prompt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 16px 10px;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in oklch, var(--primary) 22%, transparent);
+  border-radius: var(--radius);
+  background: color-mix(in oklch, var(--primary) 7%, var(--card));
+  color: var(--ink-2);
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+.tb-notify-desktop-prompt svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+  color: var(--primary);
+}
+.tb-notify-desktop-prompt .tb-notify-header-action {
+  margin-left: auto;
+  white-space: nowrap;
+}
+.profile-toggle-note {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+.profile-toggle-row.is-disabled .profile-toggle-title {
+  color: var(--muted);
 }
 
 .tb-search {

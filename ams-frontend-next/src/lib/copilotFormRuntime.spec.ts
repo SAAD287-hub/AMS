@@ -14,6 +14,7 @@ import {
   searchCopilotFormOptions,
   updateCopilotFormRuntimeState,
   validateCopilotFormPatchValues,
+  type CopilotPatchField,
 } from "./copilotFormRuntime";
 import { ApiError } from "./api";
 
@@ -510,7 +511,7 @@ describe("copilot form value schemas", () => {
   });
 
   it("supports primitive array schemas for multi-select field values", () => {
-    const fields = [
+    const fields: CopilotPatchField[] = [
       {
         name: "instances",
         type: "array",

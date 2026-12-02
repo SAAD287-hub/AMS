@@ -4,8 +4,9 @@ import {
   getActiveStoreOptions,
   getCreatableStockRegisterStoreOptions,
 } from "./stockRegisterUi";
+import type { StockRegisterRecord } from "./userUiShared";
 
-const registers = [
+const registers: StockRegisterRecord[] = [
   {
     id: 1,
     register_number: "CSR-CSIT-1",

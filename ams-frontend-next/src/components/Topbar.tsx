@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createPortal } from "react-dom";
-import { BellIcon, XIcon } from "lucide-react";
+import { BellIcon, BellRingIcon, MailIcon, MailOpenIcon, XIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { Switch } from "@/components/ui/switch";
@@ -19,59 +19,63 @@ import {
   getNotificationInitials,
   notificationToneClass,
 } from "@/lib/notificationDisplay";
+import {
+  notificationPreferencesKey,
+  readNotificationPreferences,
+  writeNotificationPreferences,
+  type NotificationPreferences,
+} from "@/lib/notificationPreferences";
+import {
+  desktopPermission,
+  requestDesktopPermission,
+  type DesktopPermission,
+} from "@/lib/desktopNotifications";
+import { playNotificationSound } from "@/lib/notificationSound";
 
 interface TopbarProps {
   breadcrumb: string[];
 }
 
-type NotificationPanelTab = "inbox" | "unread";
+type NotificationPanelTab = "all" | "unread" | "action";
 
-type ProfileSettingsPreferences = {
-  notificationsEnabled: boolean;
-};
-
-const DEFAULT_PROFILE_PREFERENCES: ProfileSettingsPreferences = {
-  notificationsEnabled: true,
-};
+type ProfileSettingsPreferences = NotificationPreferences;
 
 function mediaUrl(value: string | null | undefined) {
   if (!value) return null;
   return /^(https?:|blob:|data:)/.test(value) ? value : `${API_BASE}${value}`;
 }
 
-function readProfilePreferences(storageKey: string): ProfileSettingsPreferences {
-  if (typeof window === "undefined") return DEFAULT_PROFILE_PREFERENCES;
-  try {
-    const raw = window.localStorage.getItem(storageKey);
-    if (!raw) return DEFAULT_PROFILE_PREFERENCES;
-    return { ...DEFAULT_PROFILE_PREFERENCES, ...JSON.parse(raw) };
-  } catch {
-    return DEFAULT_PROFILE_PREFERENCES;
-  }
-}
-
-function writeProfilePreferences(storageKey: string, preferences: ProfileSettingsPreferences) {
-  if (typeof window === "undefined") return;
-  window.localStorage.setItem(storageKey, JSON.stringify(preferences));
-}
+const readProfilePreferences = readNotificationPreferences;
+const writeProfilePreferences = writeNotificationPreferences;
 
 function ToggleRow({
   title,
   checked,
   onChange,
+  disabled,
+  note,
 }: {
   title: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  note?: string | null;
 }) {
   return (
-    <label className="profile-toggle-row">
+    <label className={`profile-toggle-row${disabled ? " is-disabled" : ""}`}>
       <span>
         <span className="profile-toggle-title">{title}</span>
+        {note ? <span className="profile-toggle-note">{note}</span> : null}
       </span>
-      <Switch aria-label={title} checked={checked} onCheckedChange={onChange} />
+      <Switch aria-label={title} checked={checked} onCheckedChange={onChange} disabled={disabled} />
     </label>
   );
+}
+
+function desktopPermissionNote(permission: DesktopPermission) {
+  if (permission === "unsupported") return "This browser does not support desktop notifications.";
+  if (permission === "denied") return "Blocked in the browser. Allow notifications for this site in the address bar to turn them on.";
+  return null;
 }
 
 type ProfileSettingsResult = {
@@ -224,6 +228,9 @@ function ProfileSettingsModal({
 }) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [notificationsEnabled, setNotificationsEnabled] = useState(preferences.notificationsEnabled);
+  const [soundEnabled, setSoundEnabled] = useState(preferences.soundEnabled);
+  const [desktopEnabled, setDesktopEnabled] = useState(preferences.desktopEnabled);
+  const [permission, setPermission] = useState<DesktopPermission>("default");
   const [draftChatbotEnabled, setDraftChatbotEnabled] = useState(chatbotEnabled);
   const [draftFirstName, setDraftFirstName] = useState(firstName);
   const [draftLastName, setDraftLastName] = useState(lastName);
@@ -236,6 +243,9 @@ function ProfileSettingsModal({
   useEffect(() => {
     if (!open) return;
     setNotificationsEnabled(preferences.notificationsEnabled);
+    setSoundEnabled(preferences.soundEnabled);
+    setDesktopEnabled(preferences.desktopEnabled);
+    setPermission(desktopPermission());
     setDraftChatbotEnabled(chatbotEnabled);
     setDraftFirstName(firstName);
     setDraftLastName(lastName);
@@ -272,7 +282,7 @@ function ProfileSettingsModal({
         method: "PATCH",
         body: formData,
       });
-      onSave({ user: saved, preferences: { notificationsEnabled } });
+      onSave({ user: saved, preferences: { notificationsEnabled, soundEnabled, desktopEnabled } });
     } catch (err) {
       setSubmitError(friendlyMessage(err instanceof Error ? err.message : "Failed to save profile settings."));
     } finally {
@@ -376,6 +386,32 @@ function ProfileSettingsModal({
                     onChange={setNotificationsEnabled}
                   />
                   <ToggleRow
+                    title="Notification sound"
+                    checked={notificationsEnabled && soundEnabled}
+                    disabled={!notificationsEnabled}
+                    onChange={checked => {
+                      setSoundEnabled(checked);
+                      // Let the user hear what they are switching on.
+                      if (checked) playNotificationSound("info");
+                    }}
+                  />
+                  <ToggleRow
+                    title="Desktop notifications"
+                    note={notificationsEnabled ? desktopPermissionNote(permission) : null}
+                    checked={notificationsEnabled && desktopEnabled && permission === "granted"}
+                    disabled={!notificationsEnabled || permission === "unsupported" || permission === "denied"}
+                    onChange={checked => {
+                      if (!checked) {
+                        setDesktopEnabled(false);
+                        return;
+                      }
+                      setDesktopEnabled(true);
+                      if (permission !== "granted") {
+                        void requestDesktopPermission().then(setPermission);
+                      }
+                    }}
+                  />
+                  <ToggleRow
                     title="Enable chatbot"
                     checked={draftChatbotEnabled}
                     onChange={setDraftChatbotEnabled}
@@ -463,17 +499,41 @@ function NotificationAlertRow({
   );
 }
 
+function ReadToggleButton({ item, onToggleRead }: { item: NotificationFeedItem; onToggleRead: (item: NotificationFeedItem) => void }) {
+  const label = item.is_read ? `Mark ${item.title} as unread` : `Mark ${item.title} as read`;
+  return (
+    <Button
+      variant="ghost"
+      size="icon-xs"
+      className="tb-notify-dismiss tb-notify-read-toggle"
+      onClick={() => onToggleRead(item)}
+      aria-label={label}
+      title={item.is_read ? "Mark as unread" : "Mark as read"}
+    >
+      {item.is_read ? <MailIcon aria-hidden="true" /> : <MailOpenIcon aria-hidden="true" />}
+    </Button>
+  );
+}
+
 function NotificationFeedRow({
   item,
   onNavigate,
   onDismiss,
+  onToggleRead,
 }: {
   item: NotificationFeedItem;
   onNavigate: (item: NotificationFeedItem) => void;
   onDismiss: (item: NotificationFeedItem) => void;
+  onToggleRead: (item: NotificationFeedItem) => void;
 }) {
   const display = buildNotificationFeedDisplay(item);
-  const rowClassName = `tb-notify-row has-dismiss ${notificationToneClass(item.severity)}${item.is_read ? " is-read" : ""}`;
+  const rowClassName = `tb-notify-row has-dismiss has-row-actions ${notificationToneClass(item.severity)}${item.is_read ? " is-read" : " is-unread"}`;
+  const actions = (
+    <span className="tb-notify-row-actions">
+      <ReadToggleButton item={item} onToggleRead={onToggleRead} />
+      <DismissButton label={`Remove ${item.title}`} onDismiss={() => onDismiss(item)} />
+    </span>
+  );
   const content = (
     <span className="tb-notify-copy">
       <span className="tb-notify-line">
@@ -499,7 +559,7 @@ function NotificationFeedRow({
         <Link href={item.href} className="tb-notify-main" onClick={() => onNavigate(item)}>
           {content}
         </Link>
-        <DismissButton label={`Dismiss ${item.title}`} onDismiss={() => onDismiss(item)} />
+        {actions}
       </div>
     );
   }
@@ -510,7 +570,7 @@ function NotificationFeedRow({
       <button type="button" className="tb-notify-main" onClick={() => onNavigate(item)}>
         {content}
       </button>
-      <DismissButton label={`Dismiss ${item.title}`} onDismiss={() => onDismiss(item)} />
+      {actions}
     </div>
   );
 }
@@ -520,16 +580,16 @@ const PANEL_POLL_MS = 15_000;
 export function Topbar({ breadcrumb }: TopbarProps) {
   const router = useRouter();
   const { user, logout, updateUser } = useAuth();
-  const { summary, alerts, feed, isPanelLoading, loadPanelData, markRead, markAllRead, clearFeed } = useNotifications();
+  const { summary, alerts, feed, isPanelLoading, loadPanelData, loadUnread, markRead, markUnread, dismissNotification, markAllRead, clearFeed } = useNotifications();
   const [panelOpen, setPanelOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [activeTab, setActiveTab] = useState<NotificationPanelTab>("inbox");
+  const [activeTab, setActiveTab] = useState<NotificationPanelTab>("all");
   const [dismissedPanelAlertKeys, setDismissedPanelAlertKeys] = useState<Set<string>>(new Set());
-  const [dismissedPanelFeedIds, setDismissedPanelFeedIds] = useState<Set<number>>(new Set());
+  const [permission, setPermission] = useState<DesktopPermission>("default");
   const panelRef = useRef<HTMLDivElement | null>(null);
   const accountRef = useRef<HTMLDivElement | null>(null);
-  const preferencesStorageKey = `ams.profile-settings.v1.${user?.id ?? "anonymous"}`;
+  const preferencesStorageKey = notificationPreferencesKey(user?.id);
   const [profilePreferences, setProfilePreferences] = useState<ProfileSettingsPreferences>(() => readProfilePreferences(preferencesStorageKey));
 
   const { initials, displayName, displayRole } = useMemo(() => {
@@ -562,23 +622,39 @@ export function Topbar({ breadcrumb }: TopbarProps) {
     setProfilePreferences(readProfilePreferences(preferencesStorageKey));
   }, [preferencesStorageKey]);
 
+  useEffect(() => {
+    // Keep in step with changes made from the toast host or another tab.
+    const reload = () => setProfilePreferences(readProfilePreferences(preferencesStorageKey));
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === preferencesStorageKey) reload();
+    };
+    window.addEventListener("ams:notification-preferences", reload);
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.removeEventListener("ams:notification-preferences", reload);
+      window.removeEventListener("storage", onStorage);
+    };
+  }, [preferencesStorageKey]);
+
   const notificationsMuted = !profilePreferences.notificationsEnabled;
-  const attentionCount = notificationsMuted ? 0 : (summary.unread_notifications ?? 0) + (summary.open_alerts ?? 0);
-  const bellBadge = attentionCount > 99 ? "99+" : String(attentionCount);
+  // The bell counts unread notifications only, like any desktop inbox: it
+  // drops as items are read. Work-queue alerts are not messages and cannot
+  // be "read", so they live in their own tab (and the sidebar badges).
+  const unreadTotal = summary.unread_notifications ?? 0;
+  const badgeCount = notificationsMuted ? 0 : unreadTotal;
+  const bellBadge = badgeCount > 99 ? "99+" : String(badgeCount);
   const panelAlerts = useMemo(
     () => alerts.filter(alert => !dismissedPanelAlertKeys.has(alert.key)),
     [alerts, dismissedPanelAlertKeys],
   );
-  const panelFeed = useMemo(
-    () => feed.filter(item => !dismissedPanelFeedIds.has(item.id)),
-    [feed, dismissedPanelFeedIds],
-  );
   const unreadPanelFeed = useMemo(
-    () => panelFeed.filter(item => !item.is_read),
-    [panelFeed],
+    () => feed.filter(item => !item.is_read),
+    [feed],
   );
-  const inboxCount = panelAlerts.length + panelFeed.length;
-  const unreadCount = panelAlerts.length + unreadPanelFeed.length;
+  const showDesktopPrompt = panelOpen
+    && !notificationsMuted
+    && profilePreferences.desktopEnabled
+    && permission === "default";
 
   const handleSaveProfileSettings = ({ user: savedUser, preferences }: ProfileSettingsResult) => {
     updateUser(savedUser);
@@ -587,6 +663,10 @@ export function Topbar({ breadcrumb }: TopbarProps) {
     if (!preferences.notificationsEnabled) setPanelOpen(false);
     setProfileOpen(false);
   };
+
+  useEffect(() => {
+    if (panelOpen) setPermission(desktopPermission());
+  }, [panelOpen]);
 
   useEffect(() => {
     if (!panelOpen) return;
@@ -647,8 +727,11 @@ export function Topbar({ breadcrumb }: TopbarProps) {
 
     if (!nextPanelOpen) return;
 
-    setActiveTab("inbox");
+    setActiveTab(unreadTotal > 0 ? "unread" : "all");
     void loadPanelData();
+    // The panel loads the newest page; older unread items come in here so
+    // the Unread tab always matches its count.
+    if (unreadTotal > 0) void loadUnread();
   };
 
   const handleFeedNavigate = (item: NotificationFeedItem) => {
@@ -659,17 +742,41 @@ export function Topbar({ breadcrumb }: TopbarProps) {
   };
 
   const handleDismissFeedItem = (item: NotificationFeedItem) => {
-    setDismissedPanelFeedIds(prev => new Set(prev).add(item.id));
-    if (!item.is_read) {
-      void markRead(item.id);
-    }
+    void dismissNotification(item.id);
+  };
+
+  const handleToggleRead = (item: NotificationFeedItem) => {
+    void (item.is_read ? markUnread(item.id) : markRead(item.id));
+  };
+
+  const handleEnableDesktop = async () => {
+    setPermission(await requestDesktopPermission());
   };
 
   const handleTabChange = (value: string) => {
-    if (value === "inbox" || value === "unread") {
+    if (value === "all" || value === "unread" || value === "action") {
       setActiveTab(value);
+      if (value === "unread") void loadUnread();
     }
   };
+
+  const renderFeed = (items: NotificationFeedItem[], empty: string) => (
+    items.length > 0 ? (
+      <div className="tb-notify-list">
+        {items.map(item => (
+          <NotificationFeedRow
+            key={item.id}
+            item={item}
+            onNavigate={handleFeedNavigate}
+            onDismiss={handleDismissFeedItem}
+            onToggleRead={handleToggleRead}
+          />
+        ))}
+      </div>
+    ) : (
+      <div className="tb-notify-empty">{empty}</div>
+    )
+  );
 
   const handleLogout = async () => {
     setAccountMenuOpen(false);
@@ -728,7 +835,7 @@ export function Topbar({ breadcrumb }: TopbarProps) {
               data-muted={notificationsMuted}
             >
               <BellIcon aria-hidden="true" />
-              {attentionCount > 0 ? <span className="tb-notify-badge">{bellBadge}</span> : null}
+              {badgeCount > 0 ? <span className="tb-notify-badge" aria-label={`${badgeCount} unread`}>{bellBadge}</span> : null}
             </Button>
 
             {panelOpen ? (
@@ -740,7 +847,7 @@ export function Topbar({ breadcrumb }: TopbarProps) {
                       type="button"
                       className="tb-notify-header-action"
                       onClick={() => void markAllRead()}
-                      disabled={summary.unread_notifications === 0}
+                      disabled={unreadTotal === 0}
                     >
                       Mark all read
                     </button>
@@ -756,50 +863,46 @@ export function Topbar({ breadcrumb }: TopbarProps) {
                   </div>
                 </div>
 
+                {showDesktopPrompt ? (
+                  <div className="tb-notify-desktop-prompt">
+                    <BellRingIcon aria-hidden="true" />
+                    <span>Get a desktop alert when something new arrives while AMS is in the background.</span>
+                    <button type="button" className="tb-notify-header-action" onClick={() => void handleEnableDesktop()}>
+                      Turn on
+                    </button>
+                  </div>
+                ) : null}
+
                 <Tabs value={activeTab} onValueChange={handleTabChange} className="tb-notify-tabs-root">
                   <TabsList className="tb-notify-tabs" aria-label="Notifications panel tabs">
-                    <TabsTrigger value="inbox" className="tb-notify-tab">
-                      Inbox
-                      {inboxCount > 0 ? <span className="tb-tab-count">{inboxCount > 99 ? "99+" : inboxCount}</span> : null}
+                    <TabsTrigger value="all" className="tb-notify-tab">
+                      All
                     </TabsTrigger>
                     <TabsTrigger value="unread" className="tb-notify-tab">
                       Unread
-                      {unreadCount > 0 ? <span className="tb-tab-count">{unreadCount > 99 ? "99+" : unreadCount}</span> : null}
+                      {unreadTotal > 0 ? <span className="tb-tab-count is-unread">{unreadTotal > 99 ? "99+" : unreadTotal}</span> : null}
+                    </TabsTrigger>
+                    <TabsTrigger value="action" className="tb-notify-tab">
+                      Needs action
+                      {panelAlerts.length > 0 ? <span className="tb-tab-count">{panelAlerts.length > 99 ? "99+" : panelAlerts.length}</span> : null}
                     </TabsTrigger>
                   </TabsList>
 
                   <div className="tb-notify-panel-body">
-                    {isPanelLoading ? (
-                      <div className="tb-notify-empty">Loading workspace activity...</div>
+                    {isPanelLoading && feed.length === 0 ? (
+                      <div className="tb-notify-empty">Loading notifications...</div>
                     ) : (
                       <>
-                        <TabsContent value="inbox" className="tb-notify-tab-content">
-                          {inboxCount > 0 ? (
-                            <div className="tb-notify-list">
-                              {panelAlerts.map(alert => (
-                                <NotificationAlertRow
-                                  key={alert.key}
-                                  alert={alert}
-                                  onNavigate={() => setPanelOpen(false)}
-                                  onDismiss={() => setDismissedPanelAlertKeys(prev => new Set(prev).add(alert.key))}
-                                />
-                              ))}
-                              {panelFeed.map(item => (
-                                <NotificationFeedRow
-                                  key={item.id}
-                                  item={item}
-                                  onNavigate={handleFeedNavigate}
-                                  onDismiss={handleDismissFeedItem}
-                                />
-                              ))}
-                            </div>
-                          ) : (
-                            <div className="tb-notify-empty">No notifications yet.</div>
-                          )}
+                        <TabsContent value="all" className="tb-notify-tab-content">
+                          {renderFeed(feed, "No notifications yet.")}
                         </TabsContent>
 
                         <TabsContent value="unread" className="tb-notify-tab-content">
-                          {unreadCount > 0 ? (
+                          {renderFeed(unreadPanelFeed, "You're all caught up.")}
+                        </TabsContent>
+
+                        <TabsContent value="action" className="tb-notify-tab-content">
+                          {panelAlerts.length > 0 ? (
                             <div className="tb-notify-list">
                               {panelAlerts.map(alert => (
                                 <NotificationAlertRow
@@ -809,17 +912,9 @@ export function Topbar({ breadcrumb }: TopbarProps) {
                                   onDismiss={() => setDismissedPanelAlertKeys(prev => new Set(prev).add(alert.key))}
                                 />
                               ))}
-                              {unreadPanelFeed.map(item => (
-                                <NotificationFeedRow
-                                  key={item.id}
-                                  item={item}
-                                  onNavigate={handleFeedNavigate}
-                                  onDismiss={handleDismissFeedItem}
-                                />
-                              ))}
                             </div>
                           ) : (
-                            <div className="tb-notify-empty">No unread notifications.</div>
+                            <div className="tb-notify-empty">Nothing needs your action.</div>
                           )}
                         </TabsContent>
                       </>

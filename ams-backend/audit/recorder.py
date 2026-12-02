@@ -40,6 +40,11 @@ QUIET_ENDPOINTS = frozenset({
     'assistant-chat',
     'assistant-chat-stream',
     'voice-permit',
+    # Personal inbox housekeeping: marking one's own notifications read or
+    # unread is not an administrative action worth an audit row per click.
+    'notification-read',
+    'notification-unread',
+    'notification-read-all',
 })
 LOGIN_ENDPOINT = 'cookie-login'
 MAX_PAYLOAD_BYTES = 32 * 1024
