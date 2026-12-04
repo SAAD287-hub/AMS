@@ -31,6 +31,11 @@ ACTIVE_CORRECTION_STATUSES = {
     CorrectionStatus.APPROVED,
 }
 
+SOURCE_OUTFLOW_RESOLUTION_TYPES = {
+    CorrectionResolutionType.ADDITIONAL_MOVEMENT,
+    CorrectionResolutionType.ALLOCATION_INCREASE,
+}
+
 AUTO_APPLY_RESOLUTION_TYPES = {
     CorrectionResolutionType.ADDITIONAL_MOVEMENT,
     CorrectionResolutionType.ALLOCATION_INCREASE,
@@ -261,7 +266,21 @@ def _line_from_payload(entry: StockEntry, raw_line) -> CorrectionLineInput:
         message = 'This entry type requires approved stock adjustment.'
 
     item = getattr(entry_item, 'item', None)
-    if delta != 0 and item and item.get_tracking_type() == TrackingType.INDIVIDUAL:
+    is_individual = bool(item and item.get_tracking_type() == TrackingType.INDIVIDUAL)
+
+    # An increase sends more stock out of the source store. update_balance
+    # clamps at zero, so without this check the destination would receive
+    # stock the source never had (audit H-4). Individual items are checked
+    # per instance below.
+    if (
+        not is_individual
+        and resolution_type in SOURCE_OUTFLOW_RESOLUTION_TYPES
+        and _available_quantity(entry_item.item, entry_item.batch, entry.from_location) < delta
+    ):
+        resolution_type = CorrectionResolutionType.BLOCKED
+        message = 'Cannot send the additional quantity because it is not available at the source store.'
+
+    if delta != 0 and is_individual:
         required_count = abs(delta)
         if len(affected_instance_ids) != required_count:
             resolution_type = CorrectionResolutionType.BLOCKED
@@ -409,6 +428,42 @@ def _create_receipt_from_lines(entry, correction, lines, *, from_location, to_lo
 
     correction.generated_entries.add(generated)
     return generated
+
+
+def _ensure_source_stock_still_available(entry, lines):
+    """Re-check an increase against source stock at apply time (audit H-4).
+
+    A requested correction can wait for approval while the source store keeps
+    issuing, so the request-time check is not enough. The rows are locked so
+    two applies cannot both spend the same stock.
+    """
+    required = {}
+    for line in lines:
+        if line.delta <= 0:
+            continue
+        entry_item = line.entry_item
+        if entry_item.item.get_tracking_type() == TrackingType.INDIVIDUAL:
+            stale = ItemInstance.objects.filter(id__in=line.affected_instance_ids).exclude(
+                current_location=entry.from_location, status='AVAILABLE',
+            ).exists()
+            if stale or len(line.affected_instance_ids) != line.delta:
+                raise serializers.ValidationError({
+                    'detail': 'Additional individual instances are no longer available at the source store.',
+                })
+            continue
+        key = (entry_item.item_id, entry_item.batch_id)
+        required[key] = required.get(key, 0) + line.delta
+
+    for (item_id, batch_id), quantity in required.items():
+        record = (
+            StockRecord.objects.select_for_update()
+            .filter(item_id=item_id, batch_id=batch_id, location=entry.from_location)
+            .first()
+        )
+        if record is None or record.available_quantity < quantity:
+            raise serializers.ValidationError({
+                'detail': 'The additional quantity is no longer available at the source store.',
+            })
 
 
 def _apply_additional_movement(entry, correction, lines):
@@ -677,6 +732,9 @@ def apply_correction(correction: StockCorrectionRequest, *, user, require_approv
     ]
 
     with transaction.atomic():
+        if correction.resolution_type in SOURCE_OUTFLOW_RESOLUTION_TYPES:
+            _ensure_source_stock_still_available(entry, line_inputs)
+
         if correction.resolution_type == CorrectionResolutionType.ADDITIONAL_MOVEMENT:
             _apply_additional_movement(entry, correction, line_inputs)
         elif correction.resolution_type == CorrectionResolutionType.REVERSAL:
@@ -696,9 +754,9 @@ def apply_correction(correction: StockCorrectionRequest, *, user, require_approv
 
         correction.status = CorrectionStatus.APPLIED
         correction.applied_at = timezone.now()
-        if correction.approved_by_id is None:
-            correction.approved_by = user
-            correction.approved_at = correction.applied_at
-        correction.save(update_fields=['status', 'applied_at', 'approved_by', 'approved_at'])
+        # approved_by only ever names someone who approved it. A correction
+        # auto-applied by its own side (require_approval=False) has no
+        # approver; the requester is already in requested_by (audit H-4).
+        correction.save(update_fields=['status', 'applied_at'])
 
     return correction

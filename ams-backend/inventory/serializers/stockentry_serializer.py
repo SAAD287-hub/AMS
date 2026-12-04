@@ -13,6 +13,12 @@ from ..models.instance_model import InstanceStatus, ItemInstance
 from ..models.stock_record_model import StockRecord
 from ..models.category_model import TrackingType
 from ..services.deletion_policy import get_delete_blockers
+
+# The only `reference_purpose` a client may set. AUTO_RECEIPT,
+# REJECTION_RETURN, REVERSAL and ADDITIONAL_MOVEMENT links are created by the
+# system (signals, acknowledge, correction service) through the ORM.
+CLIENT_REFERENCE_PURPOSES = frozenset({'REPLACEMENT'})
+
 from ..services.stock_correction_service import (
     can_start_correction,
     correction_target_entry,
@@ -152,6 +158,13 @@ class StockEntryItemSerializer(serializers.ModelSerializer):
             'stock_register', 'stock_register_name', 'page_number',
             'ack_stock_register', 'ack_stock_register_name', 'ack_page_number',
             'accepted_quantity', 'accepted_instances'
+        )
+        # Receiver-side acknowledgement results. They are recorded only by the
+        # acknowledge action and by system-generated entries, never by the
+        # client that creates the line: stock posting trusts accepted_quantity
+        # once an entry is COMPLETED (audit H-3).
+        read_only_fields = (
+            'ack_stock_register', 'ack_page_number', 'accepted_quantity', 'accepted_instances',
         )
 
 class StockEntrySerializer(serializers.ModelSerializer):
@@ -565,7 +578,22 @@ class StockEntrySerializer(serializers.ModelSerializer):
             errors['to_location'] = 'Destination cannot be the same as the source store.'
         reference_entry = attrs.get('reference_entry', getattr(candidate, 'reference_entry', None))
         reference_purpose = attrs.get('reference_purpose', getattr(candidate, 'reference_purpose', None))
-        if reference_purpose == 'REPLACEMENT':
+        if 'reference_entry' in attrs or 'reference_purpose' in attrs:
+            # Audit C-2: links drive stock side effects (the completion bridge,
+            # linked-receipt visibility, inherited inspection certificates), so
+            # clients may only create a REPLACEMENT link, and only to an entry
+            # inside their own stock-entry scope. Every other purpose is
+            # system-generated (see CLIENT_REFERENCE_PURPOSES).
+            if reference_purpose and reference_purpose not in CLIENT_REFERENCE_PURPOSES:
+                errors['reference_purpose'] = (
+                    'Only replacement links can be set on a stock entry; '
+                    'other links are created automatically by the system.'
+                )
+            elif reference_entry and reference_purpose != 'REPLACEMENT':
+                errors['reference_entry'] = 'A source entry can only be linked when creating a replacement entry.'
+            elif reference_entry and not self._user_can_reference_entry(reference_entry):
+                errors['reference_entry'] = 'The replaced entry is outside your stock-entry scope.'
+        if reference_purpose == 'REPLACEMENT' and 'reference_entry' not in errors:
             if not reference_entry:
                 errors['reference_entry'] = 'Replacement entries must reference the cancelled or reversed source entry.'
             else:
@@ -594,6 +622,27 @@ class StockEntrySerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError(exc.message_dict)
             raise serializers.ValidationError({'non_field_errors': exc.messages})
         return attrs
+
+    def _user_can_reference_entry(self, entry):
+        """Whether the requester may link to ``entry`` (audit C-2).
+
+        Mirrors the stock-entry list's workflow-side visibility: an ISSUE
+        belongs to its source location, a RECEIPT/RETURN to its destination.
+        """
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser or user.groups.filter(name='System Admin').exists():
+            return True
+        try:
+            profile = user.profile
+        except Exception:
+            return False
+        owner_location_id = entry.from_location_id if entry.entry_type == 'ISSUE' else entry.to_location_id
+        if owner_location_id is None:
+            return False
+        return profile.get_stock_entry_scope_locations().filter(id=owner_location_id).exists()
 
     def _creation_status(self, validated_data):
         entry_type = validated_data.get('entry_type')

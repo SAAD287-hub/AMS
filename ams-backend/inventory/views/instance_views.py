@@ -3,11 +3,12 @@ from inventory.services.serial_import import SerialExtractionPending, poll_seria
 from collections import defaultdict
 import json
 
-from django.db import transaction
-from django.db.models import Q, Prefetch
+from django.db import router, transaction
+from django.db.models import ProtectedError, Q, Prefetch
+from django.db.models.deletion import Collector
 from rest_framework import viewsets, permissions, filters, status
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import MethodNotAllowed, ValidationError
 from rest_framework.response import Response
 from ..models.category_model import TrackingType
 from ..models.allocation_model import AllocationStatus, StockAllocation
@@ -165,6 +166,32 @@ class ItemInstanceViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         self._instance_serializer_maps = self._build_instance_serializer_maps([instance])
         serializer = self.get_serializer(instance)
         return Response(serializer.data)
+
+    def create(self, request, *args, **kwargs):
+        # Instances are created by receipts and inspections, together with
+        # their stock and movement records; a bare POST made phantom assets
+        # (audit H-5). The serial-import actions are separate routes.
+        raise MethodNotAllowed(request.method)
+
+    def perform_destroy(self, instance):
+        # Refuse to delete an asset that has any history: deleting it would
+        # cascade away its movement history and unlink it from stock entries,
+        # allocations, corrections or depreciation records (audit H-5).
+        collector = Collector(using=router.db_for_write(ItemInstance))
+        try:
+            collector.collect([instance])
+        except ProtectedError:
+            linked = True
+        else:
+            linked = any(
+                model is not ItemInstance and objs
+                for model, objs in collector.data.items()
+            ) or any(qs.exists() for qs in collector.fast_deletes)
+        if linked:
+            raise ValidationError({
+                'detail': 'This item instance has movement or stock history and cannot be deleted.',
+            })
+        instance.delete()
 
     def _get_individual_item(self):
         item_id = self.request.data.get('item')

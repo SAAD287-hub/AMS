@@ -36,7 +36,13 @@ class ItemInstanceSerializer(serializers.ModelSerializer):
             'inspection_certificate', 'inspection_certificate_id', 'allocated_to', 'allocated_to_type',
             'stock_entry_ids', 'depreciation_summary', 'is_active', 'created_at', 'updated_at', 'created_by_name'
         ]
-        read_only_fields = ('authority_store', 'created_at', 'updated_at', 'created_by')
+        # Only the serial number is edited directly. Item, status and location
+        # change through stock entries, which keep StockRecord, allocations and
+        # MovementHistory in step; a raw PATCH would not (audit H-5).
+        read_only_fields = (
+            'item', 'qr_code', 'qr_code_image', 'current_location', 'status', 'is_active',
+            'authority_store', 'created_at', 'updated_at', 'created_by',
+        )
 
     def _get_latest_allocation(self, obj):
         """

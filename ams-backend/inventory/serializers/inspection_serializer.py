@@ -1,4 +1,5 @@
 from rest_framework import serializers
+from rest_framework.exceptions import PermissionDenied
 from django.db import models, transaction
 from django.utils import timezone
 from ..models.inspection_model import InspectionCertificate, InspectionItem, InspectionStage, InspectionDocument
@@ -17,6 +18,87 @@ ALLOWED_MIME_TYPES = {
 ALLOWED_EXTENSIONS = {'.pdf', '.jpg', '.jpeg', '.png', '.gif', '.webp', '.docx'}
 
 MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20 MB
+
+
+# ---- Stage ownership and per-stage editable fields (audit H-6 / H-7) --------
+
+# The permission that owns each open stage; return_to_previous_stage uses the
+# same mapping.
+STAGE_OWNER_PERMISSIONS = {
+    InspectionStage.DRAFT: 'inventory.initiate_inspection',
+    InspectionStage.STOCK_DETAILS: 'inventory.fill_stock_details',
+    InspectionStage.CENTRAL_REGISTER: 'inventory.fill_central_register',
+    InspectionStage.FINANCE_REVIEW: 'inventory.review_finance',
+}
+
+# Stages whose data can still be edited through PATCH/PUT. A signed, completed
+# or rejected certificate is a closed audit record.
+EDITABLE_STAGES = frozenset({
+    InspectionStage.DRAFT,
+    InspectionStage.STOCK_DETAILS,
+    InspectionStage.CENTRAL_REGISTER,
+    InspectionStage.FINANCE_REVIEW,
+})
+
+# After DRAFT, the header is fixed except for what finance records.
+STAGE_EDITABLE_HEADER_FIELDS = {
+    InspectionStage.STOCK_DETAILS: frozenset(),
+    InspectionStage.CENTRAL_REGISTER: frozenset(),
+    InspectionStage.FINANCE_REVIEW: frozenset({'finance_check_date'}),
+}
+
+# Line fields each stage owner fills in (mirrors the stage forms). The line's
+# rejection remarks stay editable in every open stage.
+STAGE_EDITABLE_ITEM_FIELDS = {
+    InspectionStage.STOCK_DETAILS: frozenset({
+        'remarks', 'stock_register', 'stock_register_no', 'stock_register_page_no', 'stock_entry_date',
+    }),
+    InspectionStage.CENTRAL_REGISTER: frozenset({
+        'remarks', 'item', 'central_register', 'central_register_no', 'central_register_page_no',
+        'batch_number', 'manufactured_date', 'expiry_date',
+    }),
+    InspectionStage.FINANCE_REVIEW: frozenset({
+        'remarks', 'depreciation_asset_class', 'capitalization_cost', 'capitalization_date',
+    }),
+}
+
+
+def user_owns_inspection_stage(user, instance) -> bool:
+    """Does `user` own the stage `instance` is currently in?
+
+    Stage 5 (SIGNED_CERTIFICATE) is owned by a person, not a role; see
+    InspectionCertificate.can_act_signed_certificate.
+    """
+    if user.is_superuser:
+        return True
+    if instance.stage == InspectionStage.SIGNED_CERTIFICATE:
+        return instance.can_act_signed_certificate(user)
+    codename = STAGE_OWNER_PERMISSIONS.get(instance.stage)
+    return bool(codename) and user.has_perm(codename)
+
+
+def _comparable(model_obj, field_name, value):
+    """Normalise a stored value and an incoming value so they can be compared.
+
+    Stage forms re-send the whole line, with blanks as null; the database may
+    hold '' for the same blank. Foreign keys compare by primary key.
+    """
+    field = model_obj._meta.get_field(field_name)
+    if field.is_relation:
+        return getattr(value, 'pk', value)
+    if value == '':
+        return None
+    return value
+
+
+def _changed_fields(model_obj, data):
+    changed = set()
+    for name, incoming in data.items():
+        field = model_obj._meta.get_field(name)
+        stored = getattr(model_obj, field.attname if field.is_relation else name)
+        if _comparable(model_obj, name, incoming) != _comparable(model_obj, name, stored):
+            changed.add(name)
+    return changed
 
 
 def validate_uploaded_file(file):
@@ -334,10 +416,57 @@ class InspectionCertificateSerializer(serializers.ModelSerializer):
         
         return certificate
 
+    def _validate_stage_edit(self, instance, validated_data, items_data):
+        """Only the current stage's owner may edit, and only that stage's fields (audit H-6).
+
+        DRAFT keeps its existing rules. Values re-sent unchanged are ignored,
+        because the stage forms always send the whole certificate line.
+        """
+        if instance.stage not in EDITABLE_STAGES:
+            raise serializers.ValidationError({
+                'detail': f'Inspections in the {instance.stage} stage can no longer be edited.',
+            })
+        if instance.stage == InspectionStage.DRAFT:
+            return
+
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is None or not user.is_authenticated:
+            raise PermissionDenied()
+        if user.is_superuser:
+            return
+        if not user_owns_inspection_stage(user, instance):
+            raise PermissionDenied('You do not have permission to edit inspections at this stage.')
+
+        header_changes = _changed_fields(instance, validated_data) - STAGE_EDITABLE_HEADER_FIELDS[instance.stage]
+        if header_changes:
+            raise serializers.ValidationError({
+                name: 'This field cannot be changed at this stage.' for name in sorted(header_changes)
+            })
+
+        if items_data is None:
+            return
+        existing = {line.id: line for line in instance.items.all()}
+        incoming_ids = [line.get('id') for line in items_data]
+        if any(line_id not in existing for line_id in incoming_ids):
+            raise serializers.ValidationError({'items': 'Lines cannot be added after the draft stage.'})
+        if set(incoming_ids) != set(existing):
+            raise serializers.ValidationError({'items': 'Lines cannot be removed after the draft stage.'})
+
+        editable = STAGE_EDITABLE_ITEM_FIELDS[instance.stage]
+        for line_data in items_data:
+            line = existing[line_data['id']]
+            changed = _changed_fields(line, {k: v for k, v in line_data.items() if k != 'id'}) - editable
+            if changed:
+                raise serializers.ValidationError({
+                    'items': f"Line {line.id}: {', '.join(sorted(changed))} cannot be changed at this stage.",
+                })
+
     def update(self, instance, validated_data):
         items_data = validated_data.pop('items', None)
         is_initiated = validated_data.pop('is_initiated', False)
-        
+        self._validate_stage_edit(instance, validated_data, items_data)
+
         request = self.context.get('request')
         if is_initiated and instance.stage == InspectionStage.DRAFT:
             if request and request.user and not request.user.has_perm('inventory.initiate_inspection'):

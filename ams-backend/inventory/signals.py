@@ -590,10 +590,19 @@ def process_stock_on_status_change(sender, instance, created, **kwargs):
                 if entry_item.instances.exists():
                     receipt_item.instances.set(entry_item.instances.all())
         
-        # Sync bridge status (RECEIPT or RETURN completion marks Parent ISSUE completion)
-        if instance.status == 'COMPLETED' and instance.entry_type in ['RECEIPT', 'RETURN'] and instance.reference_entry:
+        # Sync bridge status: completing an AUTO_RECEIPT completes its parent ISSUE.
+        # Restricted to that one link type and to a parent still awaiting
+        # acknowledgement (audit C-2). Any other link (REPLACEMENT, REVERSAL,
+        # ADDITIONAL_MOVEMENT, REJECTION_RETURN) must never complete, or revive
+        # a CANCELLED, entry it merely references.
+        if (
+            instance.status == 'COMPLETED'
+            and instance.entry_type == 'RECEIPT'
+            and instance.reference_purpose == 'AUTO_RECEIPT'
+            and instance.reference_entry
+        ):
             parent = instance.reference_entry
-            if parent.status != 'COMPLETED':
+            if parent.entry_type == 'ISSUE' and parent.status == 'PENDING_ACK':
                 parent.status = 'COMPLETED'
                 parent.save(update_fields=['status'])
                 logger.info(f"[SIGNAL] Status Sync: Completed parent ISSUE {parent.entry_number}")

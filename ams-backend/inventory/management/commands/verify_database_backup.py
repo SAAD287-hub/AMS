@@ -4,10 +4,10 @@ from ams.database_backups import verify_backup
 
 
 class Command(BaseCommand):
-    help = "Verify a development database backup checksum and SQLite integrity."
+    help = "Verify a database backup: checksums, plus SQLite integrity_check or pg_restore --list."
 
     def add_arguments(self, parser):
-        parser.add_argument("backup_id", help="Backup id, for example ams-sqlite-20260525-120000.")
+        parser.add_argument("backup_id", help="Backup id, for example ams-pg-20261204-120000.")
 
     def handle(self, *args, **options):
         try:
@@ -20,5 +20,5 @@ class Command(BaseCommand):
         migration_status = "present" if verification.has_migration_table else "missing"
         self.stdout.write(self.style.SUCCESS(f"Backup {verification.backup_id} verified."))
         self.stdout.write("Checksum: ok")
-        self.stdout.write(f"SQLite integrity_check: {verification.integrity_check}")
+        self.stdout.write(f"Integrity: {verification.integrity_check}")
         self.stdout.write(f"django_migrations table: {migration_status}")

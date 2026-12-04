@@ -2,6 +2,19 @@ from rest_framework import viewsets
 from django.db.models import Q
 
 
+def lock_for_update(instance):
+    """Re-read ``instance`` with SELECT ... FOR UPDATE (audit H-9).
+
+    Call it on the object ``get_object()`` returned, so scoping and
+    permissions are checked first, and then check the status on the locked
+    copy. A second request for the same transition (double-click, retry,
+    another user) waits for the first to commit and then sees its new status
+    instead of repeating the stock movement. Must run inside a transaction;
+    ATOMIC_REQUESTS provides one for every API request.
+    """
+    return type(instance)._base_manager.select_for_update().get(pk=instance.pk)
+
+
 def _split_scope_tokens(raw_tokens):
     tokens = []
     for raw in raw_tokens or []:

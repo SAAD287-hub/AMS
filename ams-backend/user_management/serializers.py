@@ -2,7 +2,16 @@ from rest_framework import serializers
 from django.contrib.auth.models import User, Permission, Group
 from django.contrib.auth.password_validation import validate_password as django_validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
+from inventory.permissions import _is_system_admin
 from .models import RoleMetadata, UserProfile
+from .reserved_roles import (
+    RESERVED_MEMBERSHIP_MESSAGE,
+    RESERVED_ROLE_MESSAGE,
+    can_manage_reserved_roles,
+    changed_reserved_roles,
+    is_reserved_role_name,
+)
 from .services.capability_service import (
     apply_module_selections,
     compute_capabilities_for_user,
@@ -61,6 +70,49 @@ def _permissions_to_codenames(perms) -> set[str]:
     for perm in perms or []:
         out.add(f"{perm.content_type.app_label}.{perm.codename}")
     return out
+
+
+def _held_permission_codenames(user) -> set[str]:
+    """Every app_label.codename granted to `user`, directly or through a role.
+
+    Unlike ``User.get_all_permissions()`` this ignores ``is_active``: a
+    disabled account still counts as privileged, otherwise an admin could
+    reset its password and re-enable it.
+    """
+    perms = Permission.objects.filter(
+        Q(user=user) | Q(group__user=user)
+    ).values_list('content_type__app_label', 'codename').distinct()
+    return {f"{app_label}.{codename}" for app_label, codename in perms}
+
+
+TARGET_NOT_MODIFIABLE_MESSAGE = "You do not have permission to modify this account."
+TARGET_SYSTEM_ADMIN_MESSAGE = "Only system administrators can modify or delete a System Admin account."
+TARGET_MORE_PRIVILEGED_MESSAGE = (
+    "You cannot modify or delete an account that holds permissions you do not have: {perms}"
+)
+
+
+def target_account_block_reason(actor, target):
+    """Why `actor` may not write to or delete `target`, or None if allowed (audit H-2).
+
+    A non-superuser admin may only manage accounts that are no more
+    privileged than themselves: never superuser/staff accounts, never System
+    Admin members unless they are one, and never an account whose effective
+    permissions are not a subset of their own. This mirrors the rule that an
+    admin cannot grant a permission they do not hold.
+    """
+    if target is None or actor is None or not getattr(actor, 'is_authenticated', False):
+        return None
+    if actor.is_superuser or target.pk == actor.pk:
+        return None
+    if target.is_superuser or target.is_staff:
+        return TARGET_NOT_MODIFIABLE_MESSAGE
+    if _is_system_admin(target) and not can_manage_reserved_roles(actor):
+        return TARGET_SYSTEM_ADMIN_MESSAGE
+    extra = _held_permission_codenames(target) - _actor_permission_codenames(actor)
+    if extra:
+        return TARGET_MORE_PRIVILEGED_MESSAGE.format(perms=", ".join(sorted(extra)))
+    return None
 
 
 def _run_django_password_validators(password: str, user=None) -> None:
@@ -328,25 +380,34 @@ class UserManagementSerializer(serializers.ModelSerializer):
             ),
         })
 
-    def _validate_target_not_more_privileged(self, instance):
-        """Non-superuser admins may not write to superusers or staff.
+    def _validate_reserved_role_membership(self, before, after):
+        """Only administrators may add or remove reserved-role membership (audit C-1).
 
-        Previously a scoped admin could rewrite a superuser's password / email
-        / groups as long as the superuser happened to be visible through the
-        admin's location scope.
+        Membership of "System Admin" grants global scope by *name*, so the
+        "cannot grant permissions you do not hold" check above does not cover
+        it: the role can carry few or no permissions and still confer admin.
         """
         request = self.context.get('request')
-        actor = getattr(request, 'user', None)
-        if instance is None or actor is None or not actor.is_authenticated:
+        if can_manage_reserved_roles(getattr(request, 'user', None)):
             return
-        if actor.is_superuser:
-            return
-        if instance.pk == actor.pk:
-            return
-        if instance.is_superuser or instance.is_staff:
+        changed = changed_reserved_roles(before, after)
+        if changed:
             raise serializers.ValidationError({
-                'detail': "You do not have permission to modify this account.",
+                'groups': RESERVED_MEMBERSHIP_MESSAGE.format(names=", ".join(changed)),
             })
+
+    def _validate_target_not_more_privileged(self, instance):
+        """Non-superuser admins may not write to more-privileged accounts.
+
+        Previously a scoped admin could rewrite the password / email / active
+        flag of any account visible through their location scope, including
+        users holding permissions the admin lacks, then log in as them
+        (audit H-2). See ``target_account_block_reason``.
+        """
+        request = self.context.get('request')
+        reason = target_account_block_reason(getattr(request, 'user', None), instance)
+        if reason:
+            raise serializers.ValidationError({'detail': reason})
 
     def create(self, validated_data):
         profile_data = validated_data.pop('profile', {})
@@ -371,6 +432,8 @@ class UserManagementSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'user_permissions_list': "You do not have permission to assign direct permissions to users.",
             })
+
+        self._validate_reserved_role_membership(before=[], after=groups)
 
         # Refuse to grant Permissions the caller doesn't hold (prevents an
         # admin with assign_user_roles from handing out roles that exceed
@@ -562,6 +625,11 @@ class UserManagementSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'user_permissions_list': "You do not have permission to assign direct permissions to users.",
             })
+
+        if 'groups' in validated_data:
+            self._validate_reserved_role_membership(
+                before=list(instance.groups.all()), after=validated_data['groups'],
+            )
 
         # Block editing one's own employee_id even for admins: EMP-#### is an
         # operational identifier and users should not be able to change their
@@ -756,6 +824,26 @@ class GroupSerializer(serializers.ModelSerializer):
             'module_selections', 'inspection_stages',
             'permission_count', 'user_count', 'created_at', 'created_by_name',
         )
+
+    def validate_name(self, value):
+        """Reserved role names confer privileges by name (audit C-1).
+
+        Non-administrators may not mint one (create / rename to it) or retire
+        one (rename it away). Resubmitting a role's current name is not a
+        rename and stays allowed.
+        """
+        request = self.context.get('request')
+        actor = getattr(request, 'user', None)
+        if can_manage_reserved_roles(actor):
+            return value
+        instance = self.instance
+        if instance is not None and value == instance.name:
+            return value
+        if is_reserved_role_name(value) or (
+            instance is not None and is_reserved_role_name(instance.name)
+        ):
+            raise serializers.ValidationError(RESERVED_ROLE_MESSAGE)
+        return value
 
     def get_permissions_details(self, obj):
         perms = getattr(obj, 'prefetched_permissions', None)

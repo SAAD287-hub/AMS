@@ -1,7 +1,7 @@
 from datetime import timedelta
 
 from django.db import transaction
-from django.db.models import Prefetch, Q
+from django.db.models import F, Prefetch, Q
 from django.utils import timezone
 from rest_framework import permissions, status, viewsets
 from rest_framework.decorators import action
@@ -15,6 +15,7 @@ from ..models import (
     MaintenanceMeterReading,
     MaintenancePlan,
     MaintenancePlanCadence,
+    MaintenancePriority,
     MaintenanceStatus,
     MaintenanceWorkOrder,
     StockRecord,
@@ -30,6 +31,7 @@ from ..serializers import (
     MaintenanceWorkOrderSerializer,
 )
 from .utils import get_item_scope_locations
+from ..services.dashboard_summary import local_today, monthly_counts, request_timezone, scoped
 
 
 def _log_work_order(work_order, *, event_type, user, from_status="", to_status="", notes="", **extra):
@@ -143,6 +145,26 @@ class MaintenanceWorkOrderViewSet(viewsets.ModelViewSet):
             raise PermissionDenied("Maintenance location is outside your location scope.")
 
     @transaction.atomic
+    @action(detail=False, methods=["get"])
+    def summary(self, request):
+        """Dashboard counts over every work order the caller can see (audit H-12).
+
+        Overdue: still open and either due today or earlier, or undated but
+        high or critical priority.
+        """
+        tz = request_timezone(request)
+        orders = scoped(MaintenanceWorkOrder, self.get_queryset())
+        open_orders = orders.exclude(status__in=[MaintenanceStatus.COMPLETED, MaintenanceStatus.CANCELLED])
+        overdue = open_orders.filter(
+            Q(due_date__lte=local_today(tz))
+            | Q(due_date__isnull=True, priority__in=[MaintenancePriority.HIGH, MaintenancePriority.CRITICAL])
+        )
+        return Response({
+            "total": orders.count(),
+            "overdue": overdue.count(),
+            "activity": monthly_counts(orders, F("updated_at"), tz),
+        })
+
     @action(detail=True, methods=["post"])
     def approve(self, request, pk=None):
         work_order = self.get_object()

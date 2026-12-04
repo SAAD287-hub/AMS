@@ -8,7 +8,7 @@ registration order when the block exits - the same order a real commit uses.
 import datetime
 import json
 
-from django.contrib.auth.models import Group, User
+from django.contrib.auth.models import Group, Permission, User
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.db import connection
@@ -166,6 +166,11 @@ class ModelChangeCaptureTests(AuditTestBase):
 
     def test_update_records_only_the_changed_fields(self):
         vendor = Vendor.objects.create(name='Dell', phone='021-111')
+        # Vendor writes need the items edit permission (audit H-8); the role
+        # carries it, as a real System Admin role would.
+        self.admin_group.permissions.add(
+            Permission.objects.get(content_type__app_label='inventory', codename='edit_items'),
+        )
         AuditEvent.objects.all().delete()
 
         response = self.call('patch', f'/api/inventory/vendors/{vendor.pk}/', self.sysadmin, {'name': 'Dell Pakistan'})

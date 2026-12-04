@@ -46,6 +46,32 @@ class LocationPermission(permissions.BasePermission):
         return False
 
 
+class VendorPermission(permissions.BasePermission):
+    """Gate for /api/inventory/vendors/ (audit H-8).
+
+    Vendors belong to the Items module in the app (sidebar `module: "items"`),
+    so writes use the items domain permissions. Reads stay open to every
+    authenticated user because the stock-entry form loads the vendor list.
+    """
+
+    def has_permission(self, request, view):  # type: ignore[override]
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser:
+            return True
+
+        if request.method in permissions.SAFE_METHODS:
+            return True
+        if request.method == "POST":
+            return _has_perm(user, "inventory.create_items")
+        if request.method in {"PUT", "PATCH"}:
+            return _has_perm(user, "inventory.edit_items")
+        if request.method == "DELETE":
+            return _has_perm(user, "inventory.delete_items")
+        return False
+
+
 class StockEntryPermission(permissions.BasePermission):
     """Domain-permission gate for /api/inventory/stock-entries/."""
 

@@ -33,7 +33,8 @@ from notifications.services import (
     notify_stock_entry_acknowledged,
 )
 
-from .utils import ScopedViewSetMixin
+from .utils import ScopedViewSetMixin, lock_for_update
+from ..services.dashboard_summary import monthly_counts, request_timezone, scoped
 
 class PersonViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     """
@@ -387,7 +388,7 @@ class StockEntryViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         from django.db import transaction
         from ..models.stockentry_model import StockEntryItem
         
-        instance = self.get_object()
+        instance = lock_for_update(self.get_object())
         user = request.user
         
         # 1. Basic type/status check
@@ -586,6 +587,35 @@ class StockEntryViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         mapped_payload['lines'] = mapped_lines
         return source_entry, mapped_payload, True
 
+    @action(detail=False, methods=['get'])
+    def summary(self, request):
+        """Dashboard counts over every entry the caller can see, in SQL (audit H-12)."""
+        tz = request_timezone(request)
+        entries = scoped(StockEntry, self.get_queryset())
+        return Response({
+            'total': entries.count(),
+            'pending_acknowledgements': entries.filter(status='PENDING_ACK').count(),
+            'activity': monthly_counts(entries, F('created_at'), tz),
+        })
+
+    @staticmethod
+    def _user_owns_correction_entry(user, entry):
+        """Whether ``user`` acts for the workflow side that owns ``entry``.
+
+        Same rule as the stock-entry list: an ISSUE belongs to its source
+        location, a RECEIPT/RETURN to its destination.
+        """
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser or user.groups.filter(name__in=['System Admin', 'Central Store Manager']).exists():
+            return True
+        if not hasattr(user, 'profile'):
+            return False
+        owner_location_id = entry.from_location_id if entry.entry_type == 'ISSUE' else entry.to_location_id
+        if owner_location_id is None:
+            return False
+        return user.profile.get_stock_entry_scope_locations().filter(id=owner_location_id).exists()
+
     @action(detail=True, methods=['post'], url_path='correction-preview')
     def correction_preview(self, request, pk=None):
         instance = self.get_object()
@@ -614,11 +644,22 @@ class StockEntryViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     def request_correction(self, request, pk=None):
         instance = self.get_object()
         correction_entry, correction_payload, projected_from_receipt = self._correction_target_and_payload(instance, request.data)
+        # Lock the entry being corrected so two requests cannot both pass the
+        # "no active correction" check (audit H-9).
+        correction_entry = lock_for_update(correction_entry)
+        # Only the side that owns the entry may apply its own correction
+        # straight away. Anyone else who can see it (e.g. the receiving store,
+        # which sees the source ISSUE of its auto-receipt) only raises a
+        # request that the owning side approves (audit H-4).
+        auto_apply = (
+            not projected_from_receipt
+            and self._user_owns_correction_entry(request.user, correction_entry)
+        )
         correction = create_correction_request(
             correction_entry,
             correction_payload,
             request.user,
-            auto_apply=not projected_from_receipt,
+            auto_apply=auto_apply,
         )
         if correction.status == 'REQUESTED':
             notify_correction_requested(correction, request.user)
@@ -631,7 +672,7 @@ class StockEntryViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         from django.db import transaction
         from ..services.receipt_reversal import can_reverse_receipt, reversal_blockers_for_receipt
 
-        instance = self.get_object()
+        instance = lock_for_update(self.get_object())
         reason = request.data.get('reason')
 
         if not reason:
@@ -790,7 +831,7 @@ class StockCorrectionViewSet(viewsets.GenericViewSet):
 
     @action(detail=True, methods=['post'])
     def approve(self, request, pk=None):
-        correction = self.get_object()
+        correction = lock_for_update(self.get_object())
         if not self._can_approve(request, correction):
             return Response({'detail': 'You do not have permission to approve stock corrections.'}, status=403)
         correction = approve_correction(correction, request.user)
@@ -799,7 +840,7 @@ class StockCorrectionViewSet(viewsets.GenericViewSet):
 
     @action(detail=True, methods=['post'])
     def reject(self, request, pk=None):
-        correction = self.get_object()
+        correction = lock_for_update(self.get_object())
         if not self._can_approve(request, correction):
             return Response({'detail': 'You do not have permission to reject stock corrections.'}, status=403)
         correction = reject_correction(correction, request.user, request.data.get('reason') or '')
@@ -808,7 +849,7 @@ class StockCorrectionViewSet(viewsets.GenericViewSet):
 
     @action(detail=True, methods=['post'])
     def apply(self, request, pk=None):
-        correction = self.get_object()
+        correction = lock_for_update(self.get_object())
         if not self._can_approve(request, correction):
             return Response({'detail': 'You do not have permission to apply stock corrections.'}, status=403)
         correction = apply_correction(correction, user=request.user)

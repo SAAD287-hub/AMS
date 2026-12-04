@@ -3,7 +3,8 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.utils import timezone
 from django.db import transaction, models
-from .utils import ScopedViewSetMixin
+from .utils import ScopedViewSetMixin, lock_for_update
+from ..services.dashboard_summary import monthly_counts, request_timezone, scoped
 from .distribution_views import build_hierarchical_distribution
 from ..models.category_model import CategoryType, TrackingType
 from ..models.inspection_model import (
@@ -21,6 +22,7 @@ from ..serializers.inspection_serializer import (
     InspectionCertificateListSerializer,
     InspectionCertificateSerializer,
     InspectionItemSerializer,
+    user_owns_inspection_stage,
     validate_uploaded_file,
 )
 from ams.permissions import StrictDjangoModelPermissions
@@ -301,8 +303,9 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         if instance.stage == InspectionStage.REJECTED:
             return Response({'detail': 'Inspection is already closed.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        if status_value == 'CANCELLED':
-            cleanup_provisional_items_for_cancellation(instance)
+        # Both terminal states end the workflow, so drop provisional catalog
+        # items nothing else uses (audit H-7: reject used to skip this).
+        cleanup_provisional_items_for_cancellation(instance)
 
         instance.rejection_stage = instance.stage
         instance.stage = InspectionStage.REJECTED
@@ -314,10 +317,28 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         transaction.on_commit(lambda: notify_inspection_rejected(instance, actor))
         return Response(self.get_serializer(instance).data)
 
+    @action(detail=False, methods=['get'])
+    def summary(self, request):
+        """Dashboard counts over every inspection the caller can see (audit H-12).
+
+        "Waiting" is every inspection past initiation that is not finished:
+        not a draft, not completed or rejected, and not cancelled.
+        """
+        tz = request_timezone(request)
+        inspections = scoped(InspectionCertificate, self.get_queryset())
+        waiting = inspections.exclude(
+            stage__in=[InspectionStage.DRAFT, InspectionStage.COMPLETED, InspectionStage.REJECTED],
+        ).exclude(status__in=['COMPLETED', 'CANCELLED', 'REJECTED'])
+        return Response({
+            'total': inspections.count(),
+            'waiting': waiting.count(),
+            'activity': monthly_counts(inspections, models.F('updated_at'), tz),
+        })
+
     @action(detail=True, methods=['post'])
     def initiate(self, request, pk=None):
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             if not request.user.has_perm('inventory.initiate_inspection'):
                 return Response({'detail': 'You do not have permission to initiate inspections.'}, status=status.HTTP_403_FORBIDDEN)
                 
@@ -339,7 +360,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_to_stock_details(self, request, pk=None):
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             
             # Level 0 locations skip STOCK_DETAILS
             if instance.department.hierarchy_level == 0:
@@ -361,7 +382,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_to_central_register(self, request, pk=None):
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             if (not request.user.has_perm('inventory.fill_stock_details') and 
                 not (instance.department.hierarchy_level == 0 and request.user.has_perm('inventory.initiate_inspection'))):
                 return Response({'detail': 'You do not have permission to submit to central register (requires fill_stock_details).'}, status=status.HTTP_403_FORBIDDEN)
@@ -387,7 +408,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def submit_to_finance_review(self, request, pk=None):
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             # Stage 3 submission is performed by the person filling the register
             if not request.user.has_perm('inventory.fill_central_register'):
                 return Response({'detail': 'You do not have permission to submit inspections to finance (requires fill_central_register).'}, status=status.HTTP_403_FORBIDDEN)
@@ -447,7 +468,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         Stage 5 only collects the signed certificate and closes the record.
         """
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             if not request.user.has_perm('inventory.review_finance'):
                 return Response({'detail': 'You do not have permission to approve finance reviews.'}, status=status.HTTP_403_FORBIDDEN)
 
@@ -491,7 +512,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         corrected certificate should not silently erase the one it replaces.
         """
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
 
             if not instance.can_act_signed_certificate(request.user):
                 return Response(
@@ -530,7 +551,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     def complete(self, request, pk=None):
         """Stage 5 -> COMPLETED. Requires the signed certificate on file."""
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             if not instance.can_act_signed_certificate(request.user):
                 return Response(
                     {'detail': 'Only the person who initiated this inspection or entered its stock details, or an admin, can complete it.'},
@@ -564,7 +585,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def return_to_previous_stage(self, request, pk=None):
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             reason = str(request.data.get('reason') or '').strip()
             if not reason:
                 return Response({'detail': 'Return reason is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -616,7 +637,7 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             reason = request.data.get('reason')
             if not reason:
                 return Response({'detail': 'Cancellation reason is required.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -637,10 +658,22 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     @action(detail=True, methods=['post'])
     def reject(self, request, pk=None):
         with transaction.atomic():
-            instance = self.get_object()
+            instance = lock_for_update(self.get_object())
             reason = request.data.get('reason')
             if not reason:
                 return Response({'detail': 'Rejection reason is required.'}, status=status.HTTP_400_BAD_REQUEST)
+
+            # REJECTED cannot be reopened, so only the owner of the current
+            # stage may reject, plus finance reviewers and admins who may
+            # already cancel at any stage (audit H-7).
+            if not (
+                request.user.has_perm('inventory.review_finance')
+                or user_owns_inspection_stage(request.user, instance)
+            ):
+                return Response(
+                    {'detail': 'You do not have permission to reject inspections at this stage.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
             return self._apply_terminal_state(
                 instance,

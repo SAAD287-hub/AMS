@@ -1,8 +1,13 @@
-from django.db import models
+import logging
+
+from django.db import models, transaction
 from django.core.validators import MinValueValidator
 from .item_model import Item
 from .batch_model import ItemBatch
 from .location_model import Location
+
+logger = logging.getLogger(__name__)
+
 
 class StockRecord(models.Model):
     """
@@ -20,7 +25,23 @@ class StockRecord(models.Model):
     last_updated = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = [['item', 'batch', 'location']]
+        constraints = [
+            # One balance row per item, batch and location. nulls_distinct=False
+            # makes a NULL batch count as a value; with the old unique_together
+            # PostgreSQL let non-batched items get duplicate rows, after which
+            # every .get() for that item and store failed (audit H-9).
+            models.UniqueConstraint(
+                fields=['item', 'batch', 'location'],
+                name='stockrecord_item_batch_location_uniq',
+                nulls_distinct=False,
+            ),
+            models.CheckConstraint(
+                condition=models.Q(quantity__gte=0)
+                & models.Q(in_transit_quantity__gte=0)
+                & models.Q(allocated_quantity__gte=0),
+                name='stockrecord_quantities_non_negative',
+            ),
+        ]
         indexes = [
             models.Index(fields=['location', 'item', 'batch'], name='stockrec_loc_item_batch_idx'),
             models.Index(fields=['item', 'location', 'batch'], name='stockrec_item_loc_batch_idx'),
@@ -41,46 +62,72 @@ class StockRecord(models.Model):
     def update_balance(cls, item, location, quantity_change=0, batch=None, in_transit_change=0, allocated_change=0):
         """
         Helper method to increment/decrement quantities.
-        If batch is None and quantity_change is negative, it will attempt to 
+        If batch is None and quantity_change is negative, it will attempt to
         deduct from existing batches (FIFO/Draining) before falling back to the null-batch record.
+
+        Rows are read with SELECT ... FOR UPDATE, so two requests changing the
+        same balance run one after the other instead of both writing a value
+        computed from the same stale read (audit H-9).
         """
-        # A. Handle batch-agnostic deductions (DRAIN logic)
-        if batch is None and quantity_change < 0:
-            remaining_to_deduct = abs(quantity_change)
-            # Find all records with stock (batches first)
-            stock_records = cls.objects.filter(item=item, location=location).exclude(batch=None).order_by('-quantity')
-            
-            for record in stock_records:
-                if remaining_to_deduct <= 0: break
-                can_take = min(remaining_to_deduct, record.quantity)
-                if can_take > 0:
-                    record.quantity -= can_take
-                    record.save()
-                    remaining_to_deduct -= can_take
-            
-            # If still remaining, apply to the null-batch record
-            quantity_change = -remaining_to_deduct
+        with transaction.atomic():
+            # A. Handle batch-agnostic deductions (DRAIN logic)
+            if batch is None and quantity_change < 0:
+                remaining_to_deduct = abs(quantity_change)
+                # Find all records with stock (batches first)
+                stock_records = (
+                    cls.objects.select_for_update()
+                    .filter(item=item, location=location)
+                    .exclude(batch=None)
+                    .order_by('-quantity', 'id')
+                )
 
-        record, created = cls.objects.get_or_create(
-            item=item,
-            location=location,
-            batch=batch,
-            defaults={'quantity': 0, 'in_transit_quantity': 0, 'allocated_quantity': 0}
-        )
-        
-        if quantity_change:
-            record.quantity = max(0, record.quantity + quantity_change)
+                for record in stock_records:
+                    if remaining_to_deduct <= 0: break
+                    can_take = min(remaining_to_deduct, record.quantity)
+                    if can_take > 0:
+                        record.quantity -= can_take
+                        record.save()
+                        remaining_to_deduct -= can_take
 
-        if in_transit_change:
-            record.in_transit_quantity = max(0, record.in_transit_quantity + in_transit_change)
+                # If still remaining, apply to the null-batch record
+                quantity_change = -remaining_to_deduct
 
-        if allocated_change:
-            record.allocated_quantity = max(0, record.allocated_quantity + allocated_change)
-            
-        record.save()
-        return record
+            record, created = cls.objects.get_or_create(
+                item=item,
+                location=location,
+                batch=batch,
+                defaults={'quantity': 0, 'in_transit_quantity': 0, 'allocated_quantity': 0}
+            )
+            if not created:
+                record = cls.objects.select_for_update().get(pk=record.pk)
 
+            if quantity_change:
+                record.quantity = cls._clamped(record, 'quantity', quantity_change)
 
-import logging
-logger = logging.getLogger(__name__)
+            if in_transit_change:
+                record.in_transit_quantity = cls._clamped(record, 'in_transit_quantity', in_transit_change)
+
+            if allocated_change:
+                record.allocated_quantity = cls._clamped(record, 'allocated_quantity', allocated_change)
+
+            record.save()
+            return record
+
+    @staticmethod
+    def _clamped(record, field, change):
+        """Apply ``change`` to ``field``, keeping the existing floor at zero.
+
+        Going below zero means the books and the movement disagree. The
+        balance is still floored as before, but the event is logged so it can
+        be found instead of silently hidden (audit H-9).
+        """
+        current = getattr(record, field)
+        result = current + change
+        if result < 0:
+            logger.warning(
+                'StockRecord %s underflow on %s: %s %+d (item=%s batch=%s location=%s); floored at 0',
+                record.pk, field, current, change, record.item_id, record.batch_id, record.location_id,
+            )
+            return 0
+        return result
 

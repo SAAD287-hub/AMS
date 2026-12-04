@@ -352,3 +352,47 @@ if config('TRUST_PROXY_HTTPS_HEADER', default=False, cast=bool):
 COOKIE_DOMAIN = config('COOKIE_DOMAIN', default='').strip() or None
 SESSION_COOKIE_DOMAIN = COOKIE_DOMAIN
 CSRF_COOKIE_DOMAIN = COOKIE_DOMAIN
+
+
+# Logging (audit M-11). Without this, DEBUG=False drops the app's own
+# log.info/log.exception calls and sends 500 tracebacks only to mail_admins,
+# which has no ADMINS to go to. Everything goes to the console (the Windows
+# service wrapper captures stdout/stderr); set LOG_FILE to also write a
+# rotating file.
+LOG_LEVEL = config('LOG_LEVEL', default='INFO').upper()
+LOG_FILE = config('LOG_FILE', default='').strip()
+
+_log_handlers = ['console']
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {
+        'standard': {
+            'format': '%(asctime)s %(levelname)s %(name)s [%(process)d] %(message)s',
+        },
+    },
+    'handlers': {
+        'console': {
+            'class': 'logging.StreamHandler',
+            'formatter': 'standard',
+        },
+    },
+    'loggers': {
+        # Unhandled exceptions (500s) with their tracebacks.
+        'django.request': {'handlers': _log_handlers, 'level': 'ERROR', 'propagate': False},
+        'django.security': {'handlers': _log_handlers, 'level': 'WARNING', 'propagate': False},
+    },
+}
+for _app_logger in ('ams', 'audit', 'inventory', 'user_management', 'notifications', 'ai_assistant'):
+    LOGGING['loggers'][_app_logger] = {'handlers': _log_handlers, 'level': LOG_LEVEL, 'propagate': False}
+
+if LOG_FILE:
+    LOGGING['handlers']['file'] = {
+        'class': 'logging.handlers.RotatingFileHandler',
+        'filename': LOG_FILE,
+        'maxBytes': 10 * 1024 * 1024,
+        'backupCount': 10,
+        'encoding': 'utf-8',
+        'formatter': 'standard',
+    }
+    _log_handlers.append('file')

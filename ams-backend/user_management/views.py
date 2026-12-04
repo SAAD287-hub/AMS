@@ -56,7 +56,10 @@ class _AvatarUploadRateThrottle(UserRateThrottle):
             return True
         return super().allow_request(request, view)
 
+from rest_framework.exceptions import PermissionDenied
+
 from .models import UserProfile
+from .reserved_roles import RESERVED_ROLE_MESSAGE, can_manage_reserved_roles, is_reserved_role_name
 from .permissions import (
     AvailableRolePermissionsPermission,
     RolePermission,
@@ -68,6 +71,7 @@ from .serializers import (
     UserManagementSerializer,
     UserProfileSerializer,
     UserSerializer,
+    target_account_block_reason,
 )
 
 # Fields a non-admin is allowed to change on their OWN record via the
@@ -79,6 +83,15 @@ SELF_EDIT_ALLOWED_FIELDS = frozenset({
     "email",
     "avatar",
     "ai_enabled",
+})
+
+# A user may also change their OWN password from the topbar dialog. These keys
+# are let through only on the /api/users/management/ self-edit path, where
+# UserManagementSerializer.update() requires the correct current password,
+# runs AUTH_PASSWORD_VALIDATORS and revokes refresh tokens (audit H-1).
+SELF_PASSWORD_CHANGE_FIELDS = frozenset({
+    "password",
+    "current_password",
 })
 
 
@@ -215,7 +228,10 @@ class UserViewSet(viewsets.ModelViewSet):
             or _has_perm(user, "user_management.edit_user_accounts")
         )
         if instance.pk == user.pk and not is_admin:
-            sanitized = self._restrict_to_self_edit_fields(request.data)
+            sanitized = self._restrict_to_self_edit_fields(
+                request.data,
+                allowed=SELF_EDIT_ALLOWED_FIELDS | SELF_PASSWORD_CHANGE_FIELDS,
+            )
             serializer = self.get_serializer(
                 instance, data=sanitized, partial=True,
             )
@@ -224,8 +240,16 @@ class UserViewSet(viewsets.ModelViewSet):
             return Response(serializer.data)
         return super().partial_update(request, *args, **kwargs)
 
+    def perform_destroy(self, instance):
+        # Same rule as edits: a scoped admin cannot delete a superuser, a
+        # System Admin member, or anyone holding permissions they lack (audit H-2).
+        reason = target_account_block_reason(self.request.user, instance)
+        if reason:
+            raise PermissionDenied(reason)
+        super().perform_destroy(instance)
+
     @staticmethod
-    def _restrict_to_self_edit_fields(data):
+    def _restrict_to_self_edit_fields(data, allowed=SELF_EDIT_ALLOWED_FIELDS):
         """Return a copy of `data` containing only the safe self-edit fields.
 
         Handles both QueryDict (multipart upload, what the avatar form
@@ -235,11 +259,11 @@ class UserViewSet(viewsets.ModelViewSet):
         if isinstance(data, QueryDict):
             clean = QueryDict("", mutable=True)
             for key in data.keys():
-                if key in SELF_EDIT_ALLOWED_FIELDS:
+                if key in allowed:
                     clean.setlist(key, data.getlist(key))
             return clean
         # Plain dict / Mapping
-        return {k: v for k, v in data.items() if k in SELF_EDIT_ALLOWED_FIELDS}
+        return {k: v for k, v in data.items() if k in allowed}
 
 
 class GroupViewSet(viewsets.ModelViewSet):
@@ -263,6 +287,13 @@ class GroupViewSet(viewsets.ModelViewSet):
     permission_classes = [permissions.IsAuthenticated, RolePermission]
     filter_backends = [filters.SearchFilter]
     search_fields = ["name"]
+
+    def perform_destroy(self, instance):
+        # Deleting a reserved role demotes every member at once and frees the
+        # name for re-use; only administrators may do it (audit C-1).
+        if is_reserved_role_name(instance.name) and not can_manage_reserved_roles(self.request.user):
+            raise PermissionDenied(RESERVED_ROLE_MESSAGE)
+        super().perform_destroy(instance)
 
 
 class AvailablePermissionsView(APIView):

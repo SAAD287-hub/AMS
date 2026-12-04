@@ -13,5 +13,9 @@ class VendorSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Vendor
-        fields = '__all__'
+        fields = (
+            'id', 'name', 'code', 'contact_person', 'phone', 'email', 'address',
+            'tax_number', 'notes', 'is_active', 'created_at', 'updated_at',
+            'created_by', 'created_by_name',
+        )
         read_only_fields = ('created_by', 'created_at', 'updated_at')

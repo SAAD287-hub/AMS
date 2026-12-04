@@ -7,7 +7,7 @@ from ..models.stock_record_model import StockRecord
 from ..serializers.allocation_serializer import StockAllocationSerializer
 from ams.permissions import StrictDjangoModelPermissions
 
-from .utils import ScopedViewSetMixin
+from .utils import ScopedViewSetMixin, lock_for_update
 
 class StockAllocationViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
     queryset = StockAllocation.objects.all().select_related(
@@ -23,7 +23,7 @@ class StockAllocationViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         """
         Action to return allocated items back to the source store's available stock.
         """
-        instance = self.get_object()
+        instance = lock_for_update(self.get_object())
         
         if instance.status != AllocationStatus.ALLOCATED:
             return Response(

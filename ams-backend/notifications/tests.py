@@ -292,10 +292,13 @@ class NotificationsApiTests(TestCase):
         self.assertFalse(UserNotification.objects.filter(user=user).exists())
 
     def test_rejecting_inspection_generates_notification_for_visible_watchers(self):
+        # Rejecting needs the current stage's permission (audit H-7); the
+        # inspection below is at STOCK_DETAILS.
         actor = self._make_user(
             "inspection.actor",
             "inventory.view_inspectioncertificate",
             "inventory.change_inspectioncertificate",
+            "inventory.fill_stock_details",
         )
         watcher = self._make_user(
             "inspection.watcher",
