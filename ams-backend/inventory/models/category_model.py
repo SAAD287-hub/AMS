@@ -62,11 +62,26 @@ class Category(models.Model):
     def __str__(self):
         return f"{self.name} ({self.code})"
 
+    def _lineage(self):
+        """Yield this category, then each parent, stopping at any repeat.
+
+        The getters below used to recurse through parent_category, so a
+        parent cycle meant infinite recursion and a 500 on every category,
+        item and depreciation endpoint (audit M-7). The API now refuses
+        cycles; this keeps any row written before that readable.
+        """
+        seen = set()
+        current = self
+        while current is not None and current.pk not in seen:
+            if current.pk is not None:
+                seen.add(current.pk)
+            yield current
+            current = current.parent_category
+
     def get_category_type(self):
-        if self.category_type:
-            return self.category_type
-        if self.parent_category:
-            return self.parent_category.get_category_type()
+        for category in self._lineage():
+            if category.category_type:
+                return category.category_type
         return None
 
     def get_tracking_type(self):
@@ -78,14 +93,10 @@ class Category(models.Model):
         if self.get_category_type() != CategoryType.FIXED_ASSET:
             return Decimal('0.00')
         
-        # Use local rate if provided
-        if self.default_depreciation_rate is not None:
-            return self.default_depreciation_rate
-            
-        # Otherwise inherit from parent
-        if self.parent_category:
-            return self.parent_category.get_depreciation_rate()
-            
+        # Use the nearest rate set on this category or an ancestor.
+        for category in self._lineage():
+            if category.default_depreciation_rate is not None:
+                return category.default_depreciation_rate
         return Decimal('0.00')
 
     def get_rate_at_date(self, target_date):
@@ -94,17 +105,15 @@ class Category(models.Model):
         1. Checks local history records.
         2. If none, recurses to parent history.
         """
-        # 1. Local History Check
-        history = self.rate_history.filter(changed_at__lte=target_date).order_by('-changed_at').first()
-        if history:
-            return history.rate
-            
-        # 2. Inheritance Check
-        if self.parent_category:
-            return self.parent_category.get_rate_at_date(target_date)
-            
-        # 3. Fallback to current rate (or 0)
-        return self.get_depreciation_rate()
+        # 1. Own history, then each ancestor's.
+        lineage = list(self._lineage())
+        for category in lineage:
+            history = category.rate_history.filter(changed_at__lte=target_date).order_by('-changed_at').first()
+            if history:
+                return history.rate
+
+        # 2. Fallback to the top ancestor's current rate (or 0), as before.
+        return lineage[-1].get_depreciation_rate()
 
     def is_fixed_asset(self):
         return self.get_category_type() == CategoryType.FIXED_ASSET

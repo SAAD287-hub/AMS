@@ -1,8 +1,9 @@
 from decimal import Decimal
 
-from django.db.models import Prefetch, Q, Sum
+from django.db.models import Prefetch, ProtectedError, Q, Sum
 from rest_framework import filters, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import ValidationError
 from rest_framework.response import Response
 
 from inventory.models import (
@@ -46,7 +47,20 @@ from notifications.services import (
 )
 
 
-class DepreciationPolicyViewSet(viewsets.ModelViewSet):
+class ProtectedDeleteMixin:
+    """Turn a PROTECT foreign-key refusal into a 400 instead of a 500 (audit M-6)."""
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except ProtectedError:
+            return Response(
+                {"detail": "This record is used by posted depreciation and cannot be deleted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+
+class DepreciationPolicyViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     serializer_class = DepreciationPolicySerializer
     permission_classes = [DepreciationPermission]
     filter_backends = [filters.SearchFilter]
@@ -56,7 +70,7 @@ class DepreciationPolicyViewSet(viewsets.ModelViewSet):
         return DepreciationPolicy.objects.order_by("name")
 
 
-class DepreciationAssetClassViewSet(viewsets.ModelViewSet):
+class DepreciationAssetClassViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     serializer_class = DepreciationAssetClassSerializer
     permission_classes = [DepreciationPermission]
     filter_backends = [filters.SearchFilter]
@@ -76,9 +90,34 @@ class DepreciationAssetClassViewSet(viewsets.ModelViewSet):
         )
 
 
-class DepreciationRateVersionViewSet(viewsets.ModelViewSet):
+class DepreciationRateVersionViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     serializer_class = DepreciationRateVersionSerializer
     permission_classes = [DepreciationPermission]
+    # Audit M-6: rate writes need the posting tier, not just manage.
+    write_permission = "inventory.post_depreciation"
+
+    def _used_by_posted_entries(self, rate_version):
+        return rate_version.depreciation_entries.exists()
+
+    def update(self, request, *args, **kwargs):
+        if self._used_by_posted_entries(self.get_object()):
+            return Response(
+                {"detail": "This rate is used by posted depreciation. Add a new rate version instead."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().update(request, *args, **kwargs)
+
+    def perform_update(self, serializer):
+        # Whoever changes a rate approves the changed rate.
+        serializer.save(approved_by=self.request.user)
+
+    def destroy(self, request, *args, **kwargs):
+        if self._used_by_posted_entries(self.get_object()):
+            return Response(
+                {"detail": "This rate is used by posted depreciation and cannot be deleted."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
     filter_backends = [filters.SearchFilter]
     search_fields = ["asset_class__name", "asset_class__code", "source_reference", "notes"]
 
@@ -90,11 +129,30 @@ class DepreciationRateVersionViewSet(viewsets.ModelViewSet):
         return queryset.order_by("asset_class__name", "-effective_from", "-created_at")
 
 
-class FixedAssetRegisterEntryViewSet(viewsets.ModelViewSet):
+class FixedAssetRegisterEntryViewSet(ProtectedDeleteMixin, viewsets.ModelViewSet):
     serializer_class = FixedAssetRegisterEntrySerializer
     permission_classes = [DepreciationPermission]
     filter_backends = [filters.SearchFilter]
     search_fields = ["asset_number", "item__name", "item__code", "batch__batch_number", "instance__serial_number"]
+
+    # Fields the posted entries were computed from (audit M-6).
+    LOCKED_ONCE_POSTED = (
+        "item", "instance", "batch", "target_type", "original_quantity",
+        "original_cost", "capitalization_date", "depreciation_start_date",
+    )
+
+    def perform_update(self, serializer):
+        asset = serializer.instance
+        changed = [
+            field for field in self.LOCKED_ONCE_POSTED
+            if field in serializer.validated_data and serializer.validated_data[field] != getattr(asset, field)
+        ]
+        if changed and asset.depreciation_entries.exists():
+            raise ValidationError({
+                field: "Depreciation has been posted for this asset, so this can no longer change. Record a value adjustment instead."
+                for field in changed
+            })
+        serializer.save()
 
     def perform_create(self, serializer):
         asset = serializer.save(created_by=self.request.user)
@@ -355,6 +413,10 @@ class DepreciationRunViewSet(viewsets.ModelViewSet):
 class AssetValueAdjustmentViewSet(viewsets.ModelViewSet):
     serializer_class = AssetValueAdjustmentSerializer
     permission_classes = [DepreciationPermission]
+    # Append-only (audit M-6): an adjustment's effect on the asset is applied
+    # once, on create, so editing or deleting it would desync the asset. A
+    # mistake is fixed with a further adjustment.
+    http_method_names = ["get", "post", "head", "options"]
     filter_backends = [filters.SearchFilter]
     search_fields = ["asset__asset_number", "asset__item__name", "reason"]
 

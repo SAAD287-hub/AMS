@@ -104,7 +104,57 @@ class LocationSerializer(serializers.ModelSerializer):
         root = self._get_root_location(obj)
         return root.auto_created_store.name if root and root.auto_created_store else None
 
+    def _user_can_place_under(self, parent):
+        if self.context.get('parent_chosen_by_server'):
+            return True
+        request = self.context.get('request')
+        user = getattr(request, 'user', None)
+        if user is None or not user.is_authenticated:
+            return False
+        if user.is_superuser:
+            return True
+        profile = getattr(user, 'profile', None)
+        if profile is None:
+            return False
+        return profile.get_location_view_locations().filter(pk=parent.pk).exists()
+
+    def validate_parent_location(self, parent):
+        # Audit M-1: the parent decides which department (and so whose scope)
+        # a location belongs to, so it must be a location the caller can see.
+        instance = self.instance
+        if parent is None or (instance is not None and parent.pk == instance.parent_location_id):
+            return parent
+
+        if instance is not None:
+            if instance.is_main_store or Location.objects.filter(auto_created_store=instance).exists():
+                raise serializers.ValidationError("A main store belongs to its unit and cannot be moved.")
+            # Walk the parent chain rather than trusting hierarchy_path, which
+            # older rows do not always keep in step with the tree.
+            ancestor_id, seen = parent.pk, set()
+            while ancestor_id is not None and ancestor_id not in seen:
+                if ancestor_id == instance.pk:
+                    raise serializers.ValidationError(
+                        "A location cannot be moved under itself or one of its sub-locations."
+                    )
+                seen.add(ancestor_id)
+                ancestor_id = Location.objects.filter(pk=ancestor_id).values_list(
+                    'parent_location_id', flat=True,
+                ).first()
+
+        if not self._user_can_place_under(parent):
+            raise serializers.ValidationError("You can only place a location under a location in your scope.")
+        return parent
+
     def validate(self, attrs):
+        # Audit M-1: these flags shape the hierarchy and scope. They are set by
+        # the create workflows (standalone/ and children/), never edited later.
+        if self.instance is not None:
+            for field in self.LOCKED_AFTER_CREATE:
+                attrs.pop(field, None)
+        elif not self.context.get('allow_main_store_flags'):
+            for field in self.MAIN_STORE_FLAGS:
+                attrs.pop(field, None)
+
         if attrs.get('location_type') == LocationType.STORE and 'is_store' not in attrs:
             attrs['is_store'] = True
 
@@ -153,9 +203,21 @@ class LocationSerializer(serializers.ModelSerializer):
             instance.tags.set(tags)
         return instance
     
+    MAIN_STORE_FLAGS = ('is_main_store', 'is_auto_created')
+    LOCKED_AFTER_CREATE = ('is_standalone',) + MAIN_STORE_FLAGS
+
     class Meta:
         model = Location
-        fields = '__all__'
+        # Explicit list (audit M-1): a new model field must be opted in here.
+        fields = (
+            'id', 'parent_location_display', 'tags_display', 'main_store_name', 'main_store_id',
+            'main_store_display', 'main_store_code', 'root_main_store_id', 'root_main_store_display',
+            'can_delete', 'delete_blockers',
+            'name', 'code', 'location_type', 'is_store', 'description', 'address', 'in_charge',
+            'contact_number', 'is_active', 'is_standalone', 'is_auto_created', 'is_main_store',
+            'hierarchy_level', 'hierarchy_path', 'created_at', 'updated_at',
+            'parent_location', 'created_by', 'auto_created_store', 'tags',
+        )
         read_only_fields = ('created_by', 'hierarchy_level', 'hierarchy_path', 'auto_created_store')
 
 

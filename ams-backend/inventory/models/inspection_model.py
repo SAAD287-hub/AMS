@@ -4,6 +4,18 @@ from django.core.validators import MinValueValidator
 from django.core.exceptions import ValidationError
 from django.utils import timezone
 from decimal import Decimal
+import os
+import uuid
+
+
+def inspection_document_upload_to(instance, filename):
+    """Store uploads under a random name (audit M-9).
+
+    The original name (often the contract or supplier) stays in ``label``;
+    the path on disk no longer reveals it or lets anyone guess it.
+    """
+    extension = os.path.splitext(filename)[1].lower()
+    return f'inspection_docs/{uuid.uuid4().hex}{extension}'
 
 class InspectionStage(models.TextChoices):
     DRAFT = 'DRAFT', 'Draft'
@@ -198,6 +210,19 @@ class InspectionItem(models.Model):
     )
     capitalization_date = models.DateField(null=True, blank=True)
 
+    class Meta:
+        constraints = [
+            # The rules in clean() below, enforced by the database (audit M-22 / D-2).
+            models.CheckConstraint(
+                condition=models.Q(tendered_quantity__gte=1),
+                name='inspectionitem_tendered_positive',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(tendered_quantity__gte=models.F('accepted_quantity') + models.F('rejected_quantity')),
+                name='inspectionitem_outcome_within_tendered',
+            ),
+        ]
+
     def clean(self):
         if (self.accepted_quantity + self.rejected_quantity) > self.tendered_quantity:
             raise ValidationError("Accepted + Rejected quantity cannot exceed Tendered quantity.")
@@ -216,7 +241,7 @@ class InspectionDocument(models.Model):
         on_delete=models.CASCADE,
         related_name='documents'
     )
-    file = models.FileField(upload_to='inspection_docs/')
+    file = models.FileField(upload_to=inspection_document_upload_to)
     label = models.CharField(max_length=255, blank=True, null=True)
     doc_type = models.CharField(
         max_length=32,

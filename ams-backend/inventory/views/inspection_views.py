@@ -3,6 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.utils import timezone
 from django.db import transaction, models
+from audit.signals import audited_update
 from .utils import ScopedViewSetMixin, lock_for_update
 from ..services.dashboard_summary import monthly_counts, request_timezone, scoped
 from .distribution_views import build_hierarchical_distribution
@@ -112,11 +113,12 @@ def finalize_provisional_items_for_completion(instance: InspectionCertificate):
         ).values_list('item_id', flat=True).distinct()
     )
     if linked_item_ids:
-        Item.objects.filter(
-            id__in=linked_item_ids,
-            is_provisional=True,
-            provisional_inspection=instance,
-        ).update(
+        audited_update(
+            Item.objects.filter(
+                id__in=linked_item_ids,
+                is_provisional=True,
+                provisional_inspection=instance,
+            ),
             is_provisional=False,
             provisional_inspection=None,
             updated_at=timezone.now(),
@@ -147,7 +149,7 @@ def cleanup_provisional_items_for_cancellation(instance: InspectionCertificate):
         )
         if has_external_links:
             continue
-        instance.items.filter(item=item).update(item=None)
+        audited_update(instance.items.filter(item=item), item=None)
         item.delete()
 
 
@@ -503,6 +505,48 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
             instance.save()
             transaction.on_commit(lambda: notify_inspection_awaiting_signed_certificate(instance, request.user))
             return Response(self.get_serializer(instance).data)
+
+    # Types a browser may show inline; anything else downloads.
+    INLINE_DOCUMENT_TYPES = {
+        '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+        '.gif': 'image/gif', '.webp': 'image/webp',
+    }
+
+    @action(detail=True, methods=['get'], url_path=r'documents/(?P<document_id>\d+)/download')
+    def document_download(self, request, pk=None, document_id=None):
+        """Serve one of this certificate's documents (audit M-9).
+
+        get_object() applies the inspection permission and department scope,
+        so a document is only reachable by people who can open its
+        certificate. Raw /media/inspection_docs/ URLs are no longer handed out.
+        """
+        import os
+        from django.http import FileResponse, Http404
+
+        certificate = self.get_object()
+        document = certificate.documents.filter(pk=document_id).first()
+        if document is None or not document.file:
+            raise Http404
+        try:
+            handle = document.file.open('rb')
+        except FileNotFoundError:
+            raise Http404
+
+        extension = os.path.splitext(document.file.name)[1].lower()
+        content_type = self.INLINE_DOCUMENT_TYPES.get(extension)
+        filename = document.label or os.path.basename(document.file.name)
+        if not filename.lower().endswith(extension):
+            filename = f'{filename}{extension}'
+        response = FileResponse(
+            handle,
+            as_attachment=content_type is None,
+            filename=filename,
+            content_type=content_type or 'application/octet-stream',
+        )
+        response['X-Content-Type-Options'] = 'nosniff'
+        response['Content-Security-Policy'] = 'sandbox'
+        response['Cache-Control'] = 'private, no-store'
+        return response
 
     @action(detail=True, methods=['post'], url_path='signed-certificate')
     def signed_certificate(self, request, pk=None):

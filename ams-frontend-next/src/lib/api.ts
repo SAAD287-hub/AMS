@@ -329,7 +329,34 @@ export class ApiError extends Error {
   }
 }
 
-let refreshInFlight: Promise<boolean> | null = null;
+type RefreshOutcome = 'refreshed' | 'rejected' | 'failed';
+let refreshInFlight: Promise<RefreshOutcome> | null = null;
+
+/**
+ * Session expiry (audit M-17). When a refresh fails the session is over, so
+ * the failure is latched: later 401s are returned as they are instead of each
+ * sending another refresh that is bound to fail (the notification poller used
+ * to do this every cycle). The `SESSION_EXPIRED_EVENT` window event lets the
+ * auth context sign the user out and go to the login page. A successful login
+ * clears the latch. A refresh that fails on the network does not count: the
+ * session may still be valid.
+ */
+export const SESSION_EXPIRED_EVENT = 'ams:session-expired';
+let sessionExpired = false;
+
+export function isSessionExpired(): boolean {
+  return sessionExpired;
+}
+
+export function resetSessionExpiry(): void {
+  sessionExpired = false;
+}
+
+function markSessionExpired(): void {
+  if (sessionExpired) return;
+  sessionExpired = true;
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+}
 
 // The CSRF token is cached because fetching it put a full round-trip in front
 // of every create/update/delete. Django only rotates the underlying secret on
@@ -405,13 +432,23 @@ export async function apiRequest(path: string, options?: RequestInit): Promise<R
   // Logging in rotates the CSRF secret, and logging out drops the session the
   // token is bound to, so the cached token cannot outlive either.
   if (rotatesCsrfSecret) invalidateCsrfToken();
+  if (path.startsWith('/auth/cookie/login/') && res.ok) resetSessionExpiry();
 
   if (res.status !== 401 || path.startsWith('/auth/cookie/')) return res;
+  if (sessionExpired) return res;
   if (!refreshInFlight) {
     refreshInFlight = apiRequest('/auth/cookie/refresh/', { method: 'POST' })
-      .then(response => response.ok).catch(() => false).finally(() => { refreshInFlight = null; });
+      .then((response): RefreshOutcome => {
+        if (response.ok) return 'refreshed';
+        return response.status === 401 || response.status === 403 ? 'rejected' : 'failed';
+      })
+      .catch((): RefreshOutcome => 'failed')
+      .finally(() => { refreshInFlight = null; });
   }
-  return await refreshInFlight ? send() : res;
+  const outcome = await refreshInFlight;
+  if (outcome === 'refreshed') return send();
+  if (outcome === 'rejected') markSessionExpired();
+  return res;
 }
 
 function getTopLoader(): { start(): void; done(): void } | null {

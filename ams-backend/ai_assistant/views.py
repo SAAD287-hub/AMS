@@ -1,8 +1,11 @@
+from django.conf import settings
+from django.db import transaction
 from django.http import StreamingHttpResponse
+from django.utils import timezone
 from rest_framework import serializers, status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.permissions import BasePermission
-from rest_framework.throttling import UserRateThrottle
+from rest_framework.throttling import BaseThrottle, UserRateThrottle
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -29,9 +32,35 @@ class AssistantThrottle(UserRateThrottle):
     rate = '10/minute'
 
 
+class AssistantDailyQuota(BaseThrottle):
+    """At most AI_CHAT_DAILY_LIMIT chat requests per user per day (audit M-23).
+
+    The per-minute throttle alone allowed about 14,000 requests a day. The
+    count lives in PostgreSQL so every web worker sees the same total.
+    """
+
+    def allow_request(self, request, view):
+        from user_management.models import AssistantUsage
+
+        today = timezone.localdate()
+        with transaction.atomic():
+            usage, _ = AssistantUsage.objects.get_or_create(user=request.user, defaults={'day': today})
+            usage = AssistantUsage.objects.select_for_update().get(pk=usage.pk)
+            if usage.day != today:
+                usage.day, usage.daily_count = today, 0
+            if usage.daily_count >= settings.AI_CHAT_DAILY_LIMIT:
+                return False
+            usage.daily_count += 1
+            usage.save(update_fields=['day', 'daily_count'])
+        return True
+
+    def wait(self):
+        return None
+
+
 class AssistantChatView(APIView):
     permission_classes = [IsAuthenticated, AssistantEnabled]
-    throttle_classes = [AssistantThrottle]
+    throttle_classes = [AssistantThrottle, AssistantDailyQuota]
 
     def post(self, request):
         serializer = AssistantChatRequestSerializer(data=request.data)
@@ -58,7 +87,7 @@ class AssistantChatView(APIView):
 
 class AssistantChatStreamView(APIView):
     permission_classes = [IsAuthenticated, AssistantEnabled]
-    throttle_classes = [AssistantThrottle]
+    throttle_classes = [AssistantThrottle, AssistantDailyQuota]
 
     def post(self, request):
         serializer = AssistantChatRequestSerializer(data=request.data)

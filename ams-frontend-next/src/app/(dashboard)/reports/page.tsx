@@ -11,6 +11,7 @@ import { ADMIN_PERMISSIONS } from "@/lib/adminPermissions";
 import styles from "./reports.module.css";
 import { reportMonogram } from "@/lib/reportMonogram";
 import { Button } from "@/components/ui/button";
+import { quotedCsvCell } from "@/lib/csv";
 
 
 type ReportFamily = "all" | "operational" | "audit" | "finance" | "executive";
@@ -446,10 +447,6 @@ function safeFilePart(value: string) {
     .replace(/^-+|-+$/g, "") || "report";
 }
 
-function csvCell(value: string) {
-  return `"${value.replace(/"/g, '""')}"`;
-}
-
 function htmlEscape(value: string) {
   return value
     .replace(/&/g, "&amp;")
@@ -462,8 +459,8 @@ function htmlEscape(value: string) {
 function exportReportCsv(report: ReportDefinition, view: ReportView) {
   const headers = view.columns;
   const csv = [
-    headers.map(csvCell).join(","),
-    ...view.rows.map(row => headers.map((_, index) => csvCell(row[index] ?? "")).join(",")),
+    headers.map(quotedCsvCell).join(","),
+    ...view.rows.map(row => headers.map((_, index) => quotedCsvCell(row[index] ?? "")).join(",")),
   ].join("\r\n");
   const blob = new Blob([`\ufeff${csv}`], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);

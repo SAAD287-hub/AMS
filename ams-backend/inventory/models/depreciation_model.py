@@ -59,7 +59,9 @@ class DepreciationPolicy(models.Model):
     def save(self, *args, **kwargs):
         super().save(*args, **kwargs)
         if self.is_default:
-            DepreciationPolicy.objects.exclude(pk=self.pk).filter(is_default=True).update(is_default=False)
+            from audit.signals import audited_update  # local: model modules load before audit's signals
+
+            audited_update(DepreciationPolicy.objects.exclude(pk=self.pk).filter(is_default=True), is_default=False)
 
 
 class DepreciationAssetClass(models.Model):
@@ -105,6 +107,12 @@ class DepreciationRateVersion(models.Model):
         indexes = [
             models.Index(fields=["asset_class", "-effective_from", "-created_at"], name="depr_rate_class_latest_idx"),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(effective_to__isnull=True) | models.Q(effective_to__gte=models.F("effective_from")),
+                name="depr_rate_effective_dates_ordered",
+            ),
+        ]
 
     def clean(self):
         super().clean()
@@ -141,6 +149,20 @@ class FixedAssetRegisterEntry(models.Model):
         indexes = [
             models.Index(fields=["status", "item"], name="fixedasset_status_item_idx"),
             models.Index(fields=["policy", "status", "capitalization_date"], name="fixedasset_run_scope_idx"),
+        ]
+        constraints = [
+            # The rules in clean() below, enforced by the database (audit M-22 / D-2).
+            models.CheckConstraint(
+                condition=models.Q(remaining_quantity__lte=models.F("original_quantity")),
+                name="fixedasset_remaining_within_original",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(target_type="INSTANCE", instance__isnull=False, batch__isnull=True)
+                    | models.Q(target_type="LOT", batch__isnull=False, instance__isnull=True)
+                ),
+                name="fixedasset_target_matches_type",
+            ),
         ]
         permissions = [
             ("view_depreciation", "Can view depreciation module"),

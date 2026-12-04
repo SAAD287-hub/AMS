@@ -5,7 +5,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from ..models.location_model import Location, LocationTag, LocationType
 from ..serializers.location_serializer import LocationListSerializer, LocationSerializer, LocationTagSerializer
-from ..permissions import LocationPermission
+from ..permissions import LocationPermission, _has_perm
 from ..services.deletion_policy import (
     DeletionBlocked,
     delete_with_policy,
@@ -144,6 +144,8 @@ class LocationViewSet(viewsets.ModelViewSet):
         data['is_main_store'] = False
 
         serializer = self.get_serializer(data=data)
+        # The parent is the root, picked here rather than by the client.
+        serializer.context['parent_chosen_by_server'] = True
         serializer.is_valid(raise_exception=True)
         self.perform_create(serializer)
         headers = self.get_success_headers(serializer.data)
@@ -190,6 +192,10 @@ class LocationViewSet(viewsets.ModelViewSet):
                 data['code'] = 'CENTRAL-STORE' if parent.parent_location_id is None else f'{parent.code}-MAIN-STORE'
 
         serializer = self.get_serializer(data=data)
+        # The parent came through get_object(), so it is already in scope, and
+        # this is the one path allowed to mark a new main store.
+        serializer.context['parent_chosen_by_server'] = True
+        serializer.context['allow_main_store_flags'] = create_main_store
         serializer.is_valid(raise_exception=True)
 
         if create_main_store:
@@ -203,6 +209,30 @@ class LocationViewSet(viewsets.ModelViewSet):
         headers = self.get_success_headers(serializer.data)
         return Response(serializer.data, status=status.HTTP_201_CREATED, headers=headers)
 
+    def _scoped_source(self, user, location_id):
+        """Resolve a source store id inside the caller's scope, or None.
+
+        Audit M-2: these lookups used an unscoped get(), so any department's
+        store id returned that department's stores, rooms and employees. The
+        scope is the Locations view plus the stock-entry scope, so every store
+        the stock-entry form can offer as a source still resolves.
+        """
+        try:
+            location_id = int(location_id)
+        except (TypeError, ValueError):
+            return None
+        queryset = Location.objects.select_related('parent_location')
+        if not user.is_superuser:
+            try:
+                profile = user.profile
+            except UserProfile.DoesNotExist:
+                return None
+            scope_ids = set(profile.get_location_view_locations().values_list('id', flat=True))
+            scope_ids.update(profile.get_stock_entry_scope_locations().values_list('id', flat=True))
+            if location_id not in scope_ids:
+                return None
+        return queryset.filter(pk=location_id).first()
+
     @action(detail=False, methods=['get'])
     def transferrable(self, request):
         """
@@ -213,11 +243,10 @@ class LocationViewSet(viewsets.ModelViewSet):
         if not from_loc_id:
             return Response({"detail": "from_location_id is required"}, status=400)
             
-        try:
-            from_loc = Location.objects.select_related('parent_location').get(id=from_loc_id)
-        except Location.DoesNotExist:
+        from_loc = self._scoped_source(request.user, from_loc_id)
+        if from_loc is None:
             return Response({"detail": "Source location not found"}, status=404)
-        
+
         profile = request.user.profile
         queryset = profile.get_transferrable_locations(from_loc)
         
@@ -234,17 +263,23 @@ class LocationViewSet(viewsets.ModelViewSet):
         if not source_id:
             return Response({"detail": "source_store_id is required"}, status=400)
             
-        try:
-            source_store = Location.objects.select_related('parent_location').get(id=source_id)
-        except Location.DoesNotExist:
+        # The response lists employees, so it needs the employee read
+        # permission, the same gate as /persons/ (audit M-2).
+        user = request.user
+        if not (user.is_superuser or _has_perm(user, 'inventory.view_employees') or _has_perm(user, 'inventory.view_person')):
+            return Response({"detail": "You do not have permission to view employees."}, status=403)
+
+        source_store = self._scoped_source(user, source_id)
+        if source_store is None:
             return Response({"detail": "Source store not found"}, status=404)
 
-        profile = request.user.profile
+        profile = user.profile
         targets = profile.get_allocatable_targets(source_store)
-        
-        loc_serializer = self.get_serializer(targets['locations'], many=True)
+
+        loc_serializer = self.get_serializer(_with_location_serializer_relations(targets['locations']), many=True)
         from ..serializers.stockentry_serializer import PersonSerializer
-        person_serializer = PersonSerializer(targets['persons'], many=True)
+        persons = targets['persons'].prefetch_related('standalone_locations', 'allocations__item')
+        person_serializer = PersonSerializer(persons, many=True, context=self.get_serializer_context())
         
         return Response({
             'locations': loc_serializer.data,

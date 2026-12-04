@@ -770,6 +770,12 @@ class StockEntrySerializer(serializers.ModelSerializer):
     def get_can_cancel(self, obj):
         if not self._user_can_edit_entries():
             return False
+        # Mirrors the cancel action (audit M-3).
+        if obj.reference_purpose == 'AUTO_RECEIPT':
+            return False
+        owner_checker = self.context.get('stock_entry_owner_checker')
+        if owner_checker is not None and not owner_checker(obj):
+            return False
         if obj.status == 'PENDING_ACK':
             return True
         if (

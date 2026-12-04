@@ -545,7 +545,9 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
         self.assertIn('ai_enabled', resp.data)
         self.assertIs(resp.data['ai_enabled'], False)
 
-    def test_non_admin_can_toggle_own_ai_preference_without_privilege_escalation(self):
+    def test_non_admin_cannot_enable_own_ai_assistant(self):
+        # Audit M-23: the assistant sends inventory data to an external
+        # provider, so enabling it is an administrator's decision.
         user = self._make_managed_user('ai_self_toggle_user', self.csit_lab)
         self.client.force_authenticate(user=user)
 
@@ -559,17 +561,30 @@ class UserManagementLocationAssignmentScopeTests(TestCase):
             format='json',
         )
 
-        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(resp.status_code, 403, resp.data)
         user.refresh_from_db()
         user.profile.refresh_from_db()
-        self.assertEqual(user.first_name, 'AI')
-        self.assertTrue(user.profile.ai_enabled)
+        self.assertFalse(user.profile.ai_enabled)
         self.assertFalse(user.is_superuser)
-        self.assertTrue(resp.data['ai_enabled'])
+
+        # The rest of the profile form still saves when the toggle is left off.
+        resp = self.client.patch(
+            f'/api/users/management/{user.id}/',
+            {'first_name': 'AI', 'ai_enabled': False, 'is_superuser': True},
+            format='json',
+        )
+        self.assertEqual(resp.status_code, 200, resp.data)
+        user.refresh_from_db()
+        self.assertEqual(user.first_name, 'AI')
+        self.assertFalse(user.is_superuser)
 
     def test_ai_preference_persists_per_user_and_can_be_disabled_with_multipart(self):
         user = self._make_managed_user('ai_persistent_user', self.csit_lab)
         other = self._make_managed_user('ai_other_user', self.csit_lab)
+        # An administrator enabled it (audit M-23); the user may resend that
+        # value with the profile form and may switch it off.
+        user.profile.ai_enabled = True
+        user.profile.save(update_fields=['ai_enabled'])
         self.client.force_authenticate(user=user)
 
         for enabled in [True, False]:

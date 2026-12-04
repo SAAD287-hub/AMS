@@ -202,8 +202,8 @@ def item_delete_blockers(item):
 # `releasable` says whether a cascading delete may ignore this blocker. It is
 # NOT a judgement call — it mirrors the on_delete the schema already declares:
 #
-#   releasable=True   the FK is CASCADE (stock_records, stock_registers) or
-#                     SET_NULL (movements), or the link is a plain m2m row
+#   releasable=True   the FK is CASCADE (stock_records, stock_registers),
+#                     or the link is a plain m2m row
 #                     (assigned_users, persons). Deleting the location
 #                     resolves these without touching anything else.
 #   releasable=False  the FK is PROTECT. The database refuses the delete
@@ -241,7 +241,7 @@ _LOCATION_DIRECT_CHECKS = (
         'movements',
         ('outgoing_movements', 'incoming_movements'),
         "{label} has movement history.",
-        True,
+        False,  # PROTECT since audit M-22 / D-4; it used to be SET_NULL
     ),
     (
         'maintenance',

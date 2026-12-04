@@ -276,7 +276,37 @@ class DepreciationPermission(permissions.BasePermission):
         if action in {"post", "reverse"}:
             return _has_perm(user, "inventory.post_depreciation")
         if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-            return _has_perm(user, "inventory.manage_depreciation")
+            # A viewset can ask for a stronger write permission. Rate versions
+            # do (audit M-6): rates drive every posted figure.
+            return _has_perm(user, getattr(view, "write_permission", "inventory.manage_depreciation"))
+        return False
+
+
+class StockAllocationPermission(permissions.BasePermission):
+    """Gate for /api/inventory/stock-allocations/ (audit M-10).
+
+    Allocations are written only by stock entries; the API is read-only apart
+    from ``return_to_stock``, which puts stock back into a store and so needs
+    the same domain permission as recording a stock movement.
+    """
+
+    READ_PERMS = (
+        "inventory.view_stockallocation",
+        "inventory.add_stockallocation",
+        "inventory.change_stockallocation",
+        "inventory.delete_stockallocation",
+    )
+
+    def has_permission(self, request, view):  # type: ignore[override]
+        user = request.user
+        if not user or not user.is_authenticated:
+            return False
+        if user.is_superuser:
+            return True
+        if request.method in permissions.SAFE_METHODS:
+            return any(_has_perm(user, perm) for perm in self.READ_PERMS)
+        if getattr(view, "action", None) == "return_to_stock":
+            return _has_perm(user, "inventory.create_stock_entries")
         return False
 
 

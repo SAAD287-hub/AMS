@@ -21,18 +21,20 @@ class MovementHistory(models.Model):
     Detailed audit log for every physical movement or assignment change 
     for both tracked individual units (instances) and batches.
     """
-    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name='movements')
-    instance = models.ForeignKey(ItemInstance, on_delete=models.CASCADE, null=True, blank=True, related_name='movements')
-    batch = models.ForeignKey(ItemBatch, on_delete=models.SET_NULL, null=True, blank=True, related_name='movements')
+    # PROTECT throughout (audit M-22 / D-4): deleting an item, unit, batch,
+    # location, entry or allocation used to delete or blank its history.
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='movements')
+    instance = models.ForeignKey(ItemInstance, on_delete=models.PROTECT, null=True, blank=True, related_name='movements')
+    batch = models.ForeignKey(ItemBatch, on_delete=models.PROTECT, null=True, blank=True, related_name='movements')
     
     action = models.CharField(max_length=20, choices=MovementAction.choices)
     
-    from_location = models.ForeignKey(Location, on_delete=models.SET_NULL, null=True, blank=True, related_name='outgoing_movements')
-    to_location = models.ForeignKey(Location, on_delete=models.SET_NULL, null=True, blank=True, related_name='incoming_movements')
+    from_location = models.ForeignKey(Location, on_delete=models.PROTECT, null=True, blank=True, related_name='outgoing_movements')
+    to_location = models.ForeignKey(Location, on_delete=models.PROTECT, null=True, blank=True, related_name='incoming_movements')
     
     # Optional links to the source triggers
-    stock_entry = models.ForeignKey(StockEntry, on_delete=models.SET_NULL, null=True, blank=True, related_name='movements')
-    allocation = models.ForeignKey(StockAllocation, on_delete=models.SET_NULL, null=True, blank=True, related_name='movements')
+    stock_entry = models.ForeignKey(StockEntry, on_delete=models.PROTECT, null=True, blank=True, related_name='movements')
+    allocation = models.ForeignKey(StockAllocation, on_delete=models.PROTECT, null=True, blank=True, related_name='movements')
     
     quantity = models.PositiveIntegerField(default=1, help_text="Number of units moved (usually 1 for instances)")
     
@@ -43,6 +45,12 @@ class MovementHistory(models.Model):
     class Meta:
         ordering = ['-timestamp']
         verbose_name_plural = 'Movement Histories'
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(action__in=MovementAction.values),
+                name='movementhistory_action_valid',
+            ),
+        ]
 
     def __str__(self):
         target = self.instance.serial_number if self.instance else f"Batch {self.batch.batch_number if self.batch else 'N/A'}"

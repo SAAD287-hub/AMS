@@ -494,7 +494,7 @@ class DepreciationApiPermissionTests(DepreciationTestDataMixin, TestCase):
         allowed = client.get("/api/inventory/depreciation/assets/")
         self.assertEqual(allowed.status_code, 200)
 
-    def test_rate_configuration_uses_manage_depreciation_permission(self):
+    def test_rate_configuration_uses_post_depreciation_permission(self):
         asset_class = DepreciationAssetClass.objects.create(
             name="Computers",
             code="COMP",
@@ -515,8 +515,19 @@ class DepreciationApiPermissionTests(DepreciationTestDataMixin, TestCase):
         }, format="json")
         self.assertEqual(denied.status_code, 403)
 
+        # Manage alone is not enough for rates (audit M-6); the posting tier is.
         self.user.user_permissions.add(
             Permission.objects.get(content_type__app_label="inventory", codename="manage_depreciation")
+        )
+        manage_only = client.post("/api/inventory/depreciation/rates/", {
+            "asset_class": asset_class.id,
+            "rate": "20.00",
+            "effective_from": "2026-07-01",
+            "source_reference": "Finance circular",
+        }, format="json")
+        self.assertEqual(manage_only.status_code, 403)
+        self.user.user_permissions.add(
+            Permission.objects.get(content_type__app_label="inventory", codename="post_depreciation")
         )
 
         allowed = client.post("/api/inventory/depreciation/rates/", {
@@ -537,7 +548,8 @@ class DepreciationApiPermissionTests(DepreciationTestDataMixin, TestCase):
         client = APIClient()
         client.force_authenticate(user=self.user)
         self.user.user_permissions.add(
-            Permission.objects.get(content_type__app_label="inventory", codename="manage_depreciation")
+            Permission.objects.get(content_type__app_label="inventory", codename="manage_depreciation"),
+            Permission.objects.get(content_type__app_label="inventory", codename="post_depreciation"),
         )
 
         first = client.post("/api/inventory/depreciation/rates/", {
@@ -571,7 +583,8 @@ class DepreciationApiPermissionTests(DepreciationTestDataMixin, TestCase):
         client = APIClient()
         client.force_authenticate(user=self.user)
         self.user.user_permissions.add(
-            Permission.objects.get(content_type__app_label="inventory", codename="manage_depreciation")
+            Permission.objects.get(content_type__app_label="inventory", codename="manage_depreciation"),
+            Permission.objects.get(content_type__app_label="inventory", codename="post_depreciation"),
         )
 
         first = client.post("/api/inventory/depreciation/rates/", {

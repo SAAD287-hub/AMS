@@ -64,10 +64,11 @@ class StrictDjangoModelPermissions(permissions.DjangoModelPermissions):
         model_name = model_cls._meta.model_name
 
         if request.method == 'POST' and is_detail:
-            # Allow POST on detail routes if user has 'change' OR 'add' permission
+            # A POST on a detail route acts on an existing record, so it needs
+            # 'change'. It used to accept 'add' too, which let add-only users
+            # run transitions such as return_to_stock (audit M-10).
             change_perm = f"{app_label}.change_{model_name}"
-            add_perm = f"{app_label}.add_{model_name}"
-            if user.has_perm(change_perm) or user.has_perm(add_perm):
+            if user.has_perm(change_perm):
                 return True
                 
         if request.method == 'GET':

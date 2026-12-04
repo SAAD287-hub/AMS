@@ -64,6 +64,7 @@ import {
 import { ItemDistributionPanel, ItemDistributionStats } from "@/components/ItemDistributionView";
 import styles from "./ItemDetailDossier.module.css";
 import { Button } from "@/components/ui/button";
+import { quotedCsvCell } from "@/lib/csv";
 
 
 type SectionKey = "distribution" | "instances" | "batches" | "info" | "activity";
@@ -784,7 +785,7 @@ function exportDistributionCsv(item: ItemRecord, units: ItemDistributionUnit[], 
       acctUnit,
     ])),
   ];
-  const csv = rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+  const csv = rows.map(row => row.map(quotedCsvCell).join(",")).join("\r\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
@@ -794,10 +795,6 @@ function exportDistributionCsv(item: ItemRecord, units: ItemDistributionUnit[], 
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
-}
-
-function csvCell(value: string) {
-  return `"${value.replace(/"/g, '""')}"`;
 }
 
 function safeFilename(value: string) {

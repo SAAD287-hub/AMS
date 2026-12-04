@@ -9,10 +9,11 @@ Run this on the deployed server from any folder that can reach the backend:
 Required environment variables:
     AMS_ADMIN_USERNAME
     AMS_ADMIN_PASSWORD
-
-Optional environment variables:
-    AMS_DEFAULT_USER_PASSWORD  password assigned to newly created users
-                               default: ChangeMe123!
+    AMS_DEFAULT_USER_PASSWORD  initial password for newly created users. There
+                               is no default and it is never printed (audit
+                               M-21); give it to each user through a separate
+                               channel and have them change it on first sign-in
+                               (profile menu > Change password).
 
 The script intentionally uses HTTP POST/PATCH requests instead of writing to the
 database directly, so the same serializers, permissions, and signals run as they
@@ -266,6 +267,10 @@ def upsert_user(
     return user
 
 
+# Published in earlier versions of this script, so never acceptable again.
+RETIRED_DEFAULT_PASSWORDS = frozenset({"Change" + "Me123!"})
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Provision AMS production roles and users via API.")
     parser.add_argument("--base-url", default=os.getenv("AMS_BASE_URL", "http://127.0.0.1:8000"))
@@ -274,10 +279,17 @@ def main() -> int:
 
     admin_username = os.getenv("AMS_ADMIN_USERNAME")
     admin_password = os.getenv("AMS_ADMIN_PASSWORD")
-    default_password = os.getenv("AMS_DEFAULT_USER_PASSWORD", "ChangeMe123!")
+    default_password = os.getenv("AMS_DEFAULT_USER_PASSWORD", "")
 
     if not admin_username or not admin_password:
         print("Set AMS_ADMIN_USERNAME and AMS_ADMIN_PASSWORD before running this script.", file=sys.stderr)
+        return 2
+    if not default_password or default_password in RETIRED_DEFAULT_PASSWORDS:
+        print(
+            "Set AMS_DEFAULT_USER_PASSWORD to the initial password for new users. "
+            "There is no default, and the previously shipped default is refused.",
+            file=sys.stderr,
+        )
         return 2
 
     client = ApiClient(args.base_url, timeout=args.timeout)
@@ -300,8 +312,7 @@ def main() -> int:
     for user_spec in USER_DEFINITIONS:
         upsert_user(client, users, user_spec, role_by_name, location_by_name, default_password)
 
-    print("Provisioning complete.")
-    print(f"Default password used for newly created users: {default_password}")
+    print("Provisioning complete. New users received the initial password from AMS_DEFAULT_USER_PASSWORD.")
     return 0
 
 

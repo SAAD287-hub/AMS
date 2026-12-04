@@ -597,7 +597,7 @@ export default function DepreciationPage() {
   };
 
   const createRate = async () => {
-    if (!canManage || !rateForm.category || !rateForm.rate || !rateForm.effective_from) return;
+    if (!canFull || !rateForm.category || !rateForm.rate || !rateForm.effective_from) return;
     const category = fixedAssetCategories.find(row => row.id === Number(rateForm.category));
     if (!category) return;
     setBusy("create-rate");
@@ -787,7 +787,7 @@ export default function DepreciationPage() {
               <>
                 <ViewModeToggle value={setupViewMode} onChange={setSetupViewMode} />
                 {canViewCategories ? <Button asChild variant="ghost" size="sm"><Link href="/categories" >Open categories</Link></Button> : null}
-                {canManage ? (
+                {canFull ? (
                   <Button type="button" size="sm" onClick={() => openRateModal()}>
                     <Icon d="M12 5v14M5 12h14" size={14} />
                     Add rate
@@ -1049,7 +1049,7 @@ export default function DepreciationPage() {
                               <span className="ra-label">History</span>
                             </Button>
                           ) : null}
-                          {canManage && row.categoryId ? (
+                          {canFull && row.categoryId ? (
                             <Button type="button" variant="ghost" size="xs" className="row-action" onClick={() => openRateModal(row.categoryId)}>
                               <Icon d="M12 20h9 M16.5 3.5a2.121 2.121 0 013 3L7 19l-4 1 1-4L16.5 3.5z" size={13} />
                               <span className="ra-label">{row.assetClass ? "Update rate" : "Set rate"}</span>
@@ -1101,7 +1101,7 @@ export default function DepreciationPage() {
                                 History
                               </Button>
                             ) : null}
-                            {canManage && row.categoryId ? (
+                            {canFull && row.categoryId ? (
                               <Button type="button" variant="outline" size="xs" className="row-action" onClick={() => openRateModal(row.categoryId)}>
                                 {row.assetClass ? "Update rate" : "Set rate"}
                               </Button>

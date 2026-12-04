@@ -39,6 +39,7 @@ import {
   workspaceTrackingTone,
 } from "@/components/ItemModuleViews";
 import styles from "./ItemDistributionView.module.css";
+import { quotedCsvCell } from "@/lib/csv";
 
 type SubKind = "store" | "location" | "person";
 type FilterKind = "all" | SubKind;
@@ -392,10 +393,6 @@ function segPct(value: number, total: number) {
   return Math.max(0, Math.min(100, Math.round((value / total) * 100)));
 }
 
-function csvEscape(value: string | number) {
-  return `"${String(value).replace(/"/g, '""')}"`;
-}
-
 function holderTypeLabel(kind: RowKind): string {
   if (kind === "store") return "Store";
   if (kind === "batch") return "Batch";
@@ -434,7 +431,7 @@ function exportDistributionCsv(item: ItemRecord, units: ItemDistributionUnit[], 
     row.children?.forEach(child => walk(child, row.name));
   };
   units.forEach(unit => walk(buildUnitAggregate(unit), ""));
-  const csv = rows.map(row => row.map(csvEscape).join(",")).join("\r\n");
+  const csv = rows.map(row => row.map(quotedCsvCell).join(",")).join("\r\n");
   const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");

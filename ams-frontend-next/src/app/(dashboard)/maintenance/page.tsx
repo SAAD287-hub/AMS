@@ -7,6 +7,7 @@ import { ThemedSelect, type ThemedSelectOption } from "@/components/ThemedSelect
 import { Topbar } from "@/components/Topbar";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
+import { useSubmitGuard } from "@/lib/submitGuard";
 import { useClientPagination } from "@/lib/listPagination";
 import {
   formatDate,
@@ -446,62 +447,70 @@ export default function MaintenancePage() {
   const pagedPlans = pageItems as MaintenancePlanRecord[];
   const pagedReadings = pageItems as MaintenanceMeterReadingRecord[];
 
+  const { busy: submitting, run: runSubmit } = useSubmitGuard();
+
   const submitWorkOrder = async (event: FormEvent) => {
     event.preventDefault();
-    setError(null);
-    const omit = workOrderForm.target_type === "INSTANCE" ? ["batch", "location"] : ["instance"];
-    try {
-      await apiFetch<MaintenanceWorkOrderRecord>("/api/inventory/maintenance/work-orders/", {
-        method: "POST",
-        body: JSON.stringify(buildPayload(workOrderForm, omit)),
-      });
-      setShowWorkOrderModal(false);
-      setWorkOrderForm(EMPTY_WORK_ORDER_FORM);
-      setNotice("Maintenance work order created.");
-      await loadData();
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "Failed to create work order.");
-    }
+    await runSubmit(async () => {
+      setError(null);
+      const omit = workOrderForm.target_type === "INSTANCE" ? ["batch", "location"] : ["instance"];
+      try {
+        await apiFetch<MaintenanceWorkOrderRecord>("/api/inventory/maintenance/work-orders/", {
+          method: "POST",
+          body: JSON.stringify(buildPayload(workOrderForm, omit)),
+        });
+        setShowWorkOrderModal(false);
+        setWorkOrderForm(EMPTY_WORK_ORDER_FORM);
+        setNotice("Maintenance work order created.");
+        await loadData();
+      } catch (exc) {
+        setError(exc instanceof Error ? exc.message : "Failed to create work order.");
+      }
+    });
   };
 
   const submitPlan = async (event: FormEvent) => {
     event.preventDefault();
-    setError(null);
-    const omit = planForm.target_mode === "ITEM"
-      ? ["instance", "batch", "target_mode"]
-      : planForm.target_type === "INSTANCE"
-      ? ["batch", "item", "target_mode"]
-      : ["instance", "item", "target_mode"];
-    try {
-      await apiFetch<MaintenancePlanRecord>("/api/inventory/maintenance/plans/", {
-        method: "POST",
-        body: JSON.stringify(buildPayload(planForm, omit)),
-      });
-      setShowPlanModal(false);
-      setPlanForm(EMPTY_PLAN_FORM);
-      setNotice("Maintenance plan saved.");
-      await loadData();
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "Failed to save maintenance plan.");
-    }
+    await runSubmit(async () => {
+      setError(null);
+      const omit = planForm.target_mode === "ITEM"
+        ? ["instance", "batch", "target_mode"]
+        : planForm.target_type === "INSTANCE"
+        ? ["batch", "item", "target_mode"]
+        : ["instance", "item", "target_mode"];
+      try {
+        await apiFetch<MaintenancePlanRecord>("/api/inventory/maintenance/plans/", {
+          method: "POST",
+          body: JSON.stringify(buildPayload(planForm, omit)),
+        });
+        setShowPlanModal(false);
+        setPlanForm(EMPTY_PLAN_FORM);
+        setNotice("Maintenance plan saved.");
+        await loadData();
+      } catch (exc) {
+        setError(exc instanceof Error ? exc.message : "Failed to save maintenance plan.");
+      }
+    });
   };
 
   const submitReading = async (event: FormEvent) => {
     event.preventDefault();
-    setError(null);
-    const omit = readingForm.target_type === "INSTANCE" ? ["batch", "location"] : ["instance"];
-    try {
-      await apiFetch<MaintenanceMeterReadingRecord>("/api/inventory/maintenance/meter-readings/", {
-        method: "POST",
-        body: JSON.stringify(buildPayload(readingForm, omit)),
-      });
-      setShowReadingModal(false);
-      setReadingForm(EMPTY_READING_FORM);
-      setNotice("Maintenance reading recorded.");
-      await loadData();
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "Failed to record reading.");
-    }
+    await runSubmit(async () => {
+      setError(null);
+      const omit = readingForm.target_type === "INSTANCE" ? ["batch", "location"] : ["instance"];
+      try {
+        await apiFetch<MaintenanceMeterReadingRecord>("/api/inventory/maintenance/meter-readings/", {
+          method: "POST",
+          body: JSON.stringify(buildPayload(readingForm, omit)),
+        });
+        setShowReadingModal(false);
+        setReadingForm(EMPTY_READING_FORM);
+        setNotice("Maintenance reading recorded.");
+        await loadData();
+      } catch (exc) {
+        setError(exc instanceof Error ? exc.message : "Failed to record reading.");
+      }
+    });
   };
 
   const runWorkOrderAction = async (row: MaintenanceWorkOrderRecord, action: "approve" | "start") => {
@@ -537,34 +546,39 @@ export default function MaintenancePage() {
   const submitCompletion = async (event: FormEvent) => {
     event.preventDefault();
     if (!completeTarget) return;
-    setError(null);
-    try {
-      await apiFetch<MaintenanceWorkOrderRecord>(`/api/inventory/maintenance/work-orders/${completeTarget.id}/complete/`, {
-        method: "POST",
-        body: JSON.stringify(buildPayload(completionForm)),
-      });
-      setCompleteTarget(null);
-      setCompletionForm(EMPTY_COMPLETION_FORM);
-      setNotice("Maintenance work order closed with history.");
-      await loadData();
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "Failed to complete work order.");
-    }
+    const target = completeTarget;
+    await runSubmit(async () => {
+      setError(null);
+      try {
+        await apiFetch<MaintenanceWorkOrderRecord>(`/api/inventory/maintenance/work-orders/${target.id}/complete/`, {
+          method: "POST",
+          body: JSON.stringify(buildPayload(completionForm)),
+        });
+        setCompleteTarget(null);
+        setCompletionForm(EMPTY_COMPLETION_FORM);
+        setNotice("Maintenance work order closed with history.");
+        await loadData();
+      } catch (exc) {
+        setError(exc instanceof Error ? exc.message : "Failed to complete work order.");
+      }
+    });
   };
 
   const generateFromPlan = async (plan: MaintenancePlanRecord) => {
-    setError(null);
-    try {
-      await apiFetch<MaintenanceWorkOrderRecord>(`/api/inventory/maintenance/plans/${plan.id}/generate-work-order/`, {
-        method: "POST",
-        body: "{}",
-      });
-      setNotice("Work order generated from plan.");
-      setTab("work-orders");
-      await loadData();
-    } catch (exc) {
-      setError(exc instanceof Error ? exc.message : "Failed to generate work order from plan.");
-    }
+    await runSubmit(async () => {
+      setError(null);
+      try {
+        await apiFetch<MaintenanceWorkOrderRecord>(`/api/inventory/maintenance/plans/${plan.id}/generate-work-order/`, {
+          method: "POST",
+          body: "{}",
+        });
+        setNotice("Work order generated from plan.");
+        setTab("work-orders");
+        await loadData();
+      } catch (exc) {
+        setError(exc instanceof Error ? exc.message : "Failed to generate work order from plan.");
+      }
+    });
   };
 
   if (capsLoading || loading) {
@@ -680,7 +694,7 @@ export default function MaintenancePage() {
                           <div className="row-actions">
                             <Button type="button" variant="ghost" size="sm" onClick={() => setHistoryTarget(row)}>History</Button>
                             {canFull && row.status === "REQUESTED" ? <Button type="button" variant="ghost" size="sm" onClick={() => void runWorkOrderAction(row, "approve")}>Approve</Button> : null}
-                            {canManage && !isClosedMaintenance(row.status) && row.status !== "IN_PROGRESS" ? <Button type="button" variant="ghost" size="sm" onClick={() => void runWorkOrderAction(row, "start")}>Start</Button> : null}
+                            {canManage && !isClosedMaintenance(row.status) && row.status !== "IN_PROGRESS" && (row.status !== "REQUESTED" || canFull) ?<Button type="button" variant="ghost" size="sm" onClick={() => void runWorkOrderAction(row, "start")}>Start</Button> : null}
                             {canManage && !isClosedMaintenance(row.status) ? <Button type="button" variant="ghost" size="sm" onClick={() => { setCompleteTarget(row); setCompletionForm({ ...EMPTY_COMPLETION_FORM, condition_after: row.condition_after ?? "", actual_cost: fieldValue(row.actual_cost) }); }}>Complete</Button> : null}
                             {canManage && !isClosedMaintenance(row.status) ? <Button type="button" variant="ghost" size="sm" onClick={() => void cancelWorkOrder(row)}>Cancel</Button> : null}
                           </div>
@@ -742,7 +756,7 @@ export default function MaintenancePage() {
                       <td><span className={plan.is_active ? "pill pill-success" : "pill pill-neutral"}>{plan.is_active ? "Active" : "Inactive"}</span></td>
                       <td className="col-actions">
                         {canFull ? (
-                          <Button type="button" variant="ghost" size="sm" onClick={() => void generateFromPlan(plan)} disabled={!plan.instance && !plan.batch} title={!plan.instance && !plan.batch ? "Item-level plans need a specific target before generation" : undefined}>
+                          <Button type="button" variant="ghost" size="sm" onClick={() => void generateFromPlan(plan)} disabled={submitting || (!plan.instance && !plan.batch)} title={!plan.instance && !plan.batch ? "Item-level plans need a specific target before generation" : undefined}>
                             Generate WO
                           </Button>
                         ) : "-"}
@@ -827,7 +841,7 @@ export default function MaintenancePage() {
             <>
               <div className="modal-foot-actions">
                 <Button type="button" variant="secondary" onClick={() => setShowWorkOrderModal(false)}>Cancel</Button>
-                <Button type="submit" form="maintenance-work-order-form" >Create</Button>
+                <Button type="submit" form="maintenance-work-order-form" disabled={submitting}>Create</Button>
               </div>
             </>
           )}
@@ -901,7 +915,7 @@ export default function MaintenancePage() {
             <>
               <div className="modal-foot-actions">
                 <Button type="button" variant="secondary" onClick={() => setShowPlanModal(false)}>Cancel</Button>
-                <Button type="submit" form="maintenance-plan-form" >Save Plan</Button>
+                <Button type="submit" form="maintenance-plan-form" disabled={submitting}>Save Plan</Button>
               </div>
             </>
           )}
@@ -984,7 +998,7 @@ export default function MaintenancePage() {
             <>
               <div className="modal-foot-actions">
                 <Button type="button" variant="secondary" onClick={() => setShowReadingModal(false)}>Cancel</Button>
-                <Button type="submit" form="maintenance-reading-form" >Record</Button>
+                <Button type="submit" form="maintenance-reading-form" disabled={submitting}>Record</Button>
               </div>
             </>
           )}
@@ -1041,7 +1055,7 @@ export default function MaintenancePage() {
               <span className="modal-foot-meta">Closure writes an immutable history log and restores instance availability.</span>
               <div className="modal-foot-actions">
                 <Button type="button" variant="secondary" onClick={() => setCompleteTarget(null)}>Cancel</Button>
-                <Button type="submit" form="maintenance-complete-form" >Complete</Button>
+                <Button type="submit" form="maintenance-complete-form" disabled={submitting}>Complete</Button>
               </div>
             </>
           )}

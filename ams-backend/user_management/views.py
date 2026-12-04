@@ -82,8 +82,14 @@ SELF_EDIT_ALLOWED_FIELDS = frozenset({
     "last_name",
     "email",
     "avatar",
-    "ai_enabled",
+    "ai_enabled",  # only to switch it off; see _refuse_self_enabling_assistant
 })
+
+
+def _requested_true(value):
+    if isinstance(value, bool):
+        return value
+    return str(value).strip().lower() in {"true", "1", "yes", "on"}
 
 # A user may also change their OWN password from the topbar dialog. These keys
 # are let through only on the /api/users/management/ self-edit path, where
@@ -152,6 +158,7 @@ class UserProfileViewSet(viewsets.ModelViewSet):
         if instance.user_id == request.user.pk and not (
             request.user.is_superuser or _has_perm(request.user, 'edit_user_accounts')
         ):
+            UserViewSet._refuse_self_enabling_assistant(instance.user, request.data)
             serializer = self.get_serializer(
                 instance, data=UserViewSet._restrict_to_self_edit_fields(request.data),
                 partial=True,
@@ -228,6 +235,7 @@ class UserViewSet(viewsets.ModelViewSet):
             or _has_perm(user, "user_management.edit_user_accounts")
         )
         if instance.pk == user.pk and not is_admin:
+            self._refuse_self_enabling_assistant(instance, request.data)
             sanitized = self._restrict_to_self_edit_fields(
                 request.data,
                 allowed=SELF_EDIT_ALLOWED_FIELDS | SELF_PASSWORD_CHANGE_FIELDS,
@@ -247,6 +255,18 @@ class UserViewSet(viewsets.ModelViewSet):
         if reason:
             raise PermissionDenied(reason)
         super().perform_destroy(instance)
+
+    @staticmethod
+    def _refuse_self_enabling_assistant(instance, data):
+        """The assistant sends inventory data to an external provider, so an
+        administrator decides who uses it (audit M-23). A user may still switch
+        it off, or resend the value they already have."""
+        if "ai_enabled" not in data or not _requested_true(data.get("ai_enabled")):
+            return
+        profile = getattr(instance, "profile", None)
+        if profile is not None and profile.ai_enabled:
+            return
+        raise PermissionDenied("An administrator must enable the assistant for your account.")
 
     @staticmethod
     def _restrict_to_self_edit_fields(data, allowed=SELF_EDIT_ALLOWED_FIELDS):

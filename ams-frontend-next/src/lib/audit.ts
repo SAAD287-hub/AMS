@@ -11,6 +11,7 @@
  */
 
 import { apiFetch, type Page } from "@/lib/api";
+import { neutralizeCsvFormula } from "./csv";
 
 // ── API contract ─────────────────────────────────────────────────────────────
 
@@ -407,7 +408,7 @@ export function auditPageSummary(page: number, count: number, pageSize: number =
 export function csvCell(value: string | number | boolean | null | undefined): string {
   if (value === null || value === undefined) return "";
   let text = String(value);
-  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  if (typeof value === "string") text = neutralizeCsvFormula(text);
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 

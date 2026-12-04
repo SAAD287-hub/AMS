@@ -94,6 +94,15 @@ class ItemSerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         attrs = super().validate(attrs)
 
+        # Audit M-7 (Item.clean): items belong on subcategories. Checked when
+        # the category is set, so older rows can still be edited otherwise.
+        category = attrs.get('category')
+        if category is not None and (self.instance is None or category.pk != self.instance.category_id):
+            if category.parent_category_id is None:
+                raise serializers.ValidationError({
+                    'category': "Items can only be linked to sub-categories, not top-level categories.",
+                })
+
         # On create, tracking_type is required so each item explicitly carries its own.
         # On edit, allow absence (unchanged) but if present and different, forbid the
         # change when instances/batches already exist — their semantics depend on it.

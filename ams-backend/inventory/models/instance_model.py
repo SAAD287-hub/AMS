@@ -1,8 +1,35 @@
 
+import contextlib
+import contextvars
+
 from django.db import models
 from django.contrib.auth.models import User
 from .item_model import Item
 from .location_model import Location
+
+# Audit M-8: completing an inspection creates one instance per accepted unit,
+# and each one rendered its QR PNG (twice, counting the location refresh)
+# inside the completion transaction. Inside a deferral block, renders are
+# only collected and run once, after the transaction commits.
+_qr_render_deferral = contextvars.ContextVar('qr_render_deferral', default=None)
+
+
+def qr_rendering_deferred_ids():
+    """The set collecting instance ids while deferral is on, else None."""
+    return _qr_render_deferral.get()
+
+
+@contextlib.contextmanager
+def defer_qr_rendering(on_exit):
+    """Collect QR renders in the block; on success call ``on_exit(ids)``."""
+    ids = set()
+    token = _qr_render_deferral.set(ids)
+    try:
+        yield ids
+    finally:
+        _qr_render_deferral.reset(token)
+    if ids:
+        on_exit(sorted(ids))
 
 class InstanceStatus(models.TextChoices):
     AVAILABLE = 'AVAILABLE', 'Available'
@@ -56,6 +83,12 @@ class ItemInstance(models.Model):
     class Meta:
         permissions = [
             ("change_item_instance", "Can change item instance details"),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=InstanceStatus.values),
+                name='iteminstance_status_valid',
+            ),
         ]
 
     def __str__(self):
@@ -206,5 +239,9 @@ class ItemInstance(models.Model):
         # 3. Generate the actual QR image if it's new or location changed
         # For now, we'll just generate it if it doesn't exist.
         if is_new or not self.qr_code_image:
-            self.generate_qr_code_image()
-            super().save(update_fields=['qr_code_image'])
+            deferred = qr_rendering_deferred_ids()
+            if deferred is not None:
+                deferred.add(self.pk)
+            else:
+                self.generate_qr_code_image()
+                super().save(update_fields=['qr_code_image'])

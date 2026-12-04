@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field
 
 from django.db import transaction
+from audit.signals import audited_update
 from django.db.models import Count, F, Q, Sum
 from django.utils import timezone
 
@@ -489,15 +490,17 @@ class StockReconciliationService:
     def _void_pending_entry(entry, *, requested_by=None, reason=''):
         now = timezone.now()
         voided_by = requested_by if getattr(requested_by, 'is_authenticated', False) else None
-        StockEntry.objects.filter(id=entry.id, status='PENDING_ACK').update(
+        audited_update(
+            StockEntry.objects.filter(id=entry.id, status='PENDING_ACK'),
             status='VOIDED',
             void_reason=reason,
             voided_by=voided_by,
             voided_at=now,
             updated_at=now,
         )
-        entry.items.update(is_in_transit_recorded=False)
-        StockEntry.objects.filter(reference_entry=entry, status='PENDING_ACK').update(
+        audited_update(entry.items.all(), is_in_transit_recorded=False)
+        audited_update(
+            StockEntry.objects.filter(reference_entry=entry, status='PENDING_ACK'),
             status='VOIDED',
             void_reason=f"Parent {entry.entry_number} was voided by stock reconciliation.",
             voided_by=voided_by,
@@ -511,7 +514,8 @@ class StockReconciliationService:
         for draft in drafts:
             if draft.finding_type != 'STOCK_RECORD_SUMMARY_MISMATCH' or not draft.stock_record_id:
                 continue
-            StockRecord.objects.filter(id=draft.stock_record_id).update(
+            audited_update(
+                StockRecord.objects.filter(id=draft.stock_record_id),
                 quantity=draft.after['quantity'],
                 in_transit_quantity=draft.after['in_transit_quantity'],
                 allocated_quantity=draft.after['allocated_quantity'],

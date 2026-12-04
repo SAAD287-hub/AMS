@@ -216,6 +216,17 @@ class StockEntry(models.Model):
             ("acknowledge_stockentry", "Can acknowledge stock receipt entries"),
             ("approve_stock_corrections", "Can approve stock entry corrections and reversals"),
         ]
+        constraints = [
+            # Mirrors ENTRY_TYPE_CHOICES and STATUS_CHOICES (audit M-22 / D-2).
+            models.CheckConstraint(
+                condition=models.Q(entry_type__in=['RECEIPT', 'ISSUE', 'RETURN']),
+                name='stockentry_entry_type_valid',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=['DRAFT', 'PENDING_ACK', 'COMPLETED', 'REJECTED', 'CANCELLED', 'VOIDED']),
+                name='stockentry_status_valid',
+            ),
+        ]
 
     def save(self, *args, **kwargs):
         if not self.entry_number:

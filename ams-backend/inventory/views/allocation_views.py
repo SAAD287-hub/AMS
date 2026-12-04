@@ -2,21 +2,26 @@ from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.utils import timezone
+from audit.signals import audited_update
 from ..models.allocation_model import StockAllocation, AllocationStatus
 from ..models.stock_record_model import StockRecord
 from ..serializers.allocation_serializer import StockAllocationSerializer
-from ams.permissions import StrictDjangoModelPermissions
+from ..models.history_model import MovementAction, MovementHistory
+from ..permissions import StockAllocationPermission
 
 from .utils import ScopedViewSetMixin, lock_for_update
 
-class StockAllocationViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
+class StockAllocationViewSet(ScopedViewSetMixin, viewsets.ReadOnlyModelViewSet):
+    # Read-only (audit M-10): allocations are created and changed by stock
+    # entries, which also keep StockRecord and history in step. A raw write
+    # here skipped both.
     queryset = StockAllocation.objects.all().select_related(
         'item', 'item__category', 'batch', 'source_location',
         'allocated_to_person', 'allocated_to_location', 
         'allocated_by', 'stock_entry'
     ).order_by('-allocated_at')
     serializer_class = StockAllocationSerializer
-    permission_classes = [permissions.IsAuthenticated, StrictDjangoModelPermissions]
+    permission_classes = [permissions.IsAuthenticated, StockAllocationPermission]
 
     @action(detail=True, methods=['post'])
     def return_to_stock(self, request, pk=None):
@@ -41,25 +46,50 @@ class StockAllocationViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
                 allocated_change=-instance.quantity
             )
             
-            # 2. Update instances status if applicable
+            # 2. Update instances status if applicable. The allocation does not
+            # record which units it holds, so this is only safe when it still
+            # covers the whole entry line (audit M-10); otherwise the return
+            # has to name its units through a RETURN stock entry.
+            returned_instances = []
             if instance.stock_entry:
                 from ..models.stockentry_model import StockEntryItem
-                try:
-                    entry_item = StockEntryItem.objects.get(
-                        stock_entry=instance.stock_entry,
-                        item=instance.item,
-                        batch=instance.batch
-                    )
-                    entry_item.instances.all().update(status='AVAILABLE')
-                except StockEntryItem.DoesNotExist:
-                    pass
+                entry_item = StockEntryItem.objects.filter(
+                    stock_entry=instance.stock_entry,
+                    item=instance.item,
+                    batch=instance.batch,
+                ).first()
+                if entry_item is not None:
+                    line_instances = list(entry_item.instances.filter(status='ALLOCATED'))
+                    if line_instances and len(line_instances) != instance.quantity:
+                        transaction.set_rollback(True)
+                        return Response(
+                            {'detail': 'Only part of this line is still allocated. Record the return as a RETURN stock entry that lists the units.'},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                    returned_instances = line_instances
+                    audited_update(entry_item.instances.filter(pk__in=[unit.pk for unit in line_instances]), status='AVAILABLE')
 
             # 3. Update allocation status
             instance.status = AllocationStatus.RETURNED
             instance.return_date = timezone.now()
             instance.remarks = f"{instance.remarks or ''}\nReturned to stock by {request.user.username} on {instance.return_date.strftime('%Y-%m-%d %H:%M')}"
             instance.save()
-            
+
+            # 4. Movement history (audit M-10: this path wrote none).
+            from_location = instance.allocated_to_location
+            history = dict(
+                item=instance.item, batch=instance.batch, action=MovementAction.RETURN,
+                from_location=from_location, to_location=instance.source_location,
+                stock_entry=instance.stock_entry, allocation=instance, performed_by=request.user,
+                remarks='Returned to stock from the allocation.',
+            )
+            if returned_instances:
+                MovementHistory.objects.bulk_create([
+                    MovementHistory(instance=unit, quantity=1, **history) for unit in returned_instances
+                ])
+            else:
+                MovementHistory.objects.create(quantity=instance.quantity, **history)
+
         return Response(self.get_serializer(instance).data)
 
     def get_queryset(self):

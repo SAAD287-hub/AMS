@@ -1,5 +1,6 @@
 import path from "node:path";
 import type { NextConfig } from "next";
+import { SECURITY_HEADERS } from "./src/lib/securityHeaders";
 
 const nextConfig: NextConfig = {
   reactCompiler: true,
@@ -26,6 +27,11 @@ const nextConfig: NextConfig = {
   // Negotiate modern image formats for every next/image we migrate to.
   images: {
     formats: ["image/avif", "image/webp"],
+  },
+  // Clickjacking, MIME sniffing, referrer and browser-feature headers on
+  // every route (audit M-15).
+  async headers() {
+    return [{ source: "/:path*", headers: [...SECURITY_HEADERS] }];
   },
 };
 

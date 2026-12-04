@@ -40,6 +40,14 @@ workflow uses Waitress and NSSM; `waitress` is installed separately by that
 workflow. Configure the web server/reverse proxy for HTTPS, collected static
 files (`staticfiles/`, URL `/static/`) and user uploads (`media/`, URL `/media/`).
 Django's local file-serving helpers do not serve those paths with `DEBUG=False`.
+
+Do not serve `media/inspection_docs/` from the web server: deny that path
+(for example, return 404 for `/media/inspection_docs/`). Inspection documents
+(contracts, signed certificates) are downloaded only through the API at
+`/api/inventory/inspections/<id>/documents/<document>/download/`, which checks
+the login and the user's department scope. New uploads are stored under random
+names; files uploaded before this change keep their original names on disk, so
+the deny rule is what protects them.
 Back up PostgreSQL and uploaded files using the server's operational tooling.
 
 Optional assistant, serial extraction and semantic search settings are included
@@ -143,3 +151,44 @@ stock-entry API remains available. Source inventory loads by store, and batches
 and instances load by selected item. Notification summaries include `alerts`
 so each background polling cycle requires one request; the alerts endpoint
 remains available for existing consumers.
+
+## Security remediation, phase 2 (December 2026)
+
+Run `python manage.py migrate` for `inventory.0079`, `inventory.0080` and
+`user_management.0013`. `inventory.0080` adds CHECK constraints (status and
+type values, inspection quantities, depreciation dates, fixed-asset targets).
+Its first step only reads: if existing rows break a rule, the migration stops
+and lists the table, rule and row ids, and nothing is changed. Correct those
+rows by hand and run `migrate` again. History links (movement history, stock
+allocations and balances) are now PROTECT, so deleting an item, unit, batch or
+location that has history is refused instead of erasing it. The admin shows
+stock entries, balances and allocations read-only.
+
+The assistant is enabled per user by an administrator (user management);
+users can switch it off themselves. `AI_CHAT_DAILY_LIMIT` (default 200) caps
+chat requests per user per day across all workers.
+
+`provision_production_roles.py` requires `AMS_DEFAULT_USER_PASSWORD` (no
+default; the old shared default is refused) and no longer prints it. Ask
+each new user to change it from the profile menu at first sign-in.
+
+### Recommended server changes, not applied (audit M-20, M-21)
+
+These change the production host or database, so they are left to the
+operator:
+
+- Bind Waitress to `127.0.0.1:8000` instead of `0.0.0.0:8000` and reach it
+  only through the HTTPS proxy; firewall port 8000.
+- In `.github/workflows/deploy.yml`: run the test suite before stopping the
+  service; build into a new folder and swap only after a successful build;
+  take a `pg_dump` before `migrate`; stop only the `AMSBackend` service
+  rather than `taskkill /IM python.exe` (which ends every Python process);
+  check which branch should trigger deployment (the workflow names `master`,
+  the default branch is `main`).
+- Use two PostgreSQL roles: an owner role that runs migrations, and a
+  runtime role for the application without DDL rights and with
+  `REVOKE DELETE, TRUNCATE` on `audit_auditevent`, `audit_auditchange` and
+  `inventory_movementhistory`. Keep UPDATE: deleting a user clears the actor
+  link on audit events, and cancelling a receipt detaches removed units from
+  their movement rows. Set the runtime role in `.env` and use the owner role
+  only for `migrate`.

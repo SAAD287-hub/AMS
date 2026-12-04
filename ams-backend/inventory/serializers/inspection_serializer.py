@@ -122,6 +122,31 @@ def validate_uploaded_file(file):
         raise serializers.ValidationError(
             f"File '{file.name}' exceeds the 20 MB size limit."
         )
+    # Audit M-9: the extension and the client's content type are both
+    # client-chosen, so check that the bytes really are that kind of file.
+    file.seek(0)
+    head = file.read(16)
+    file.seek(0)
+    if not _bytes_match_extension(head, ext):
+        raise serializers.ValidationError(
+            f"File '{file.name}' does not contain {ext.lstrip('.').upper()} data."
+        )
+
+
+def _bytes_match_extension(head, ext):
+    if ext == '.pdf':
+        return head.startswith(b'%PDF-')
+    if ext == '.png':
+        return head.startswith(b'\x89PNG\r\n\x1a\n')
+    if ext in ('.jpg', '.jpeg'):
+        return head.startswith(b'\xff\xd8\xff')
+    if ext == '.gif':
+        return head.startswith((b'GIF87a', b'GIF89a'))
+    if ext == '.webp':
+        return head.startswith(b'RIFF') and head[8:12] == b'WEBP'
+    if ext == '.docx':
+        return head.startswith(b'PK\x03\x04')  # DOCX is a ZIP container
+    return False
 
 
 class InspectionDocumentSerializer(serializers.ModelSerializer):
@@ -136,6 +161,16 @@ class InspectionDocumentSerializer(serializers.ModelSerializer):
         if not user:
             return None
         return user.get_full_name() or user.username
+
+    def to_representation(self, instance):
+        # Audit M-9: hand out the authenticated, scope-checked download URL,
+        # never the raw /media/ path.
+        data = super().to_representation(instance)
+        if instance.file:
+            path = f'/api/inventory/inspections/{instance.inspection_certificate_id}/documents/{instance.pk}/download/'
+            request = self.context.get('request')
+            data['file'] = request.build_absolute_uri(path) if request else path
+        return data
 
     def validate_file(self, value):
         validate_uploaded_file(value)
@@ -170,6 +205,7 @@ class InspectionItemSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         attrs = super().validate(attrs)
+        self._validate_quantities(attrs)
         item = attrs.get('item') or getattr(self.instance, 'item', None)
         has_depreciation_profile = any(
             attrs.get(field) not in (None, '')
@@ -185,6 +221,31 @@ class InspectionItemSerializer(serializers.ModelSerializer):
                     'depreciation_asset_class': 'Depreciation capitalization details are only allowed for fixed assets.'
                 })
         return attrs
+
+    def _validate_quantities(self, attrs):
+        """Audit M-8: InspectionItem.clean() holds this rule, but DRF never calls it."""
+        from django.conf import settings
+
+        existing = self.instance
+        if existing is None and attrs.get('id'):
+            existing = InspectionItem.objects.filter(pk=attrs['id']).first()
+
+        def current(field):
+            if field in attrs:
+                return attrs[field] or 0
+            return getattr(existing, field, 0) or 0
+
+        tendered = current('tendered_quantity')
+        limit = settings.INSPECTION_MAX_LINE_QUANTITY
+        if tendered > limit:
+            raise serializers.ValidationError({
+                'tendered_quantity': f'A single line cannot exceed {limit} units. Split larger deliveries into several lines.'
+            })
+        if current('accepted_quantity') + current('rejected_quantity') > tendered:
+            raise serializers.ValidationError({
+                'accepted_quantity': 'Accepted + rejected quantity cannot exceed the tendered quantity.'
+            })
+
 
 class InspectionRelatedStockEntrySerializer(serializers.ModelSerializer):
     class Meta:

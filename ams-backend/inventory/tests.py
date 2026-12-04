@@ -5109,6 +5109,14 @@ class StockEntryApiDomainPermissionTests(TestCase):
         self.assertFalse(StockEntry.objects.filter(reference_entry=issue, reference_purpose='REVERSAL').exists())
 
         correction = issue.correction_requests.get()
+        # The requester may not approve their own correction (audit M-4), so a
+        # second approver with the same scope takes it from here.
+        self_approve = self.client.post(f'/api/inventory/stock-corrections/{correction.id}/approve/', {}, format='json')
+        self.assertEqual(self_approve.status_code, 403)
+        approver = self._make_user('stock_entry_correction_downward_approver')
+        approver.user_permissions.add(self._perm('edit_stock_entries'))
+        approver.user_permissions.add(self._perm('approve_stock_corrections'))
+        self.client.force_authenticate(user=approver)
         approve_resp = self.client.post(f'/api/inventory/stock-corrections/{correction.id}/approve/', {}, format='json')
 
         self.assertEqual(approve_resp.status_code, 200)

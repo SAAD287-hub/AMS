@@ -1,5 +1,8 @@
 from django.db.models.signals import post_save, pre_save, post_delete, m2m_changed
 from django.dispatch import receiver
+from audit.signals import audited_update
+from functools import partial
+
 from django.db import transaction
 import logging
 
@@ -10,7 +13,7 @@ from django.db import connection
 from .models.location_model import Location, LocationType
 from .models.stockentry_model import StockEntry, StockEntryItem
 from .models.stock_record_model import StockRecord
-from .models.instance_model import ItemInstance
+from .models.instance_model import ItemInstance, defer_qr_rendering, qr_rendering_deferred_ids
 from .models.inspection_model import InspectionCertificate, InspectionItem
 from .models.batch_model import ItemBatch
 from .models.category_model import CategoryType, TrackingType
@@ -40,7 +43,29 @@ def _inspection_tracking_lot_code(certificate, inspection_item):
     return f"{certificate.contract_no}-L{inspection_item.id}"
 
 
+def _render_deferred_qr_images(instance_ids):
+    """Render QR PNGs collected by defer_qr_rendering (audit M-8).
+
+    Runs after the creating transaction commits. A failure is logged rather
+    than raised: the stock is already committed, ItemInstance.save() renders a
+    missing image on the instance's next save, and the
+    regenerate_instance_qr_codes command can backfill.
+    """
+    for item_instance in ItemInstance.objects.filter(pk__in=instance_ids).select_related(
+        'item__category__parent_category', 'current_location__parent_location', 'authority_store',
+    ):
+        try:
+            item_instance.generate_qr_code_image()
+            item_instance.save(update_fields=['qr_code_image'])
+        except Exception:
+            logger.exception('[SIGNAL] QR image rendering failed for ItemInstance %s', item_instance.pk)
+
+
 def _refresh_instance_qr_images(instances):
+    deferred = qr_rendering_deferred_ids()
+    if deferred is not None:
+        deferred.update(instances.values_list('pk', flat=True))
+        return
     for item_instance in instances.select_related(
         'item__category__parent_category',
         'current_location__parent_location',
@@ -305,7 +330,7 @@ def process_single_stock_item(instance):
                 StockRecord.update_balance(item, from_loc, batch=batch, in_transit_change=qty)
                 # Mark instances as IN_TRANSIT
                 if instance.instances.exists():
-                    instance.instances.all().update(status='IN_TRANSIT')
+                    audited_update(instance.instances.all(), status='IN_TRANSIT')
                     _refresh_instance_qr_images(instance.instances.all())
                 instance.is_in_transit_recorded = True
                 instance.save(update_fields=['is_in_transit_recorded'])
@@ -316,7 +341,7 @@ def process_single_stock_item(instance):
                 StockRecord.update_balance(item, from_loc, batch=batch, in_transit_change=-qty)
                 # Revert instances to AVAILABLE
                 if instance.instances.exists():
-                    instance.instances.all().update(status='AVAILABLE')
+                    audited_update(instance.instances.all(), status='AVAILABLE')
                     _refresh_instance_qr_images(instance.instances.all())
                 instance.is_in_transit_recorded = False
                 instance.save(update_fields=['is_in_transit_recorded'])
@@ -350,7 +375,7 @@ def process_single_stock_item(instance):
                         update_fields = {'status': 'ALLOCATED'}
                         if entry.to_location and not entry.to_location.is_store:
                             update_fields['current_location'] = entry.to_location
-                        instance.instances.all().update(**update_fields)
+                        audited_update(instance.instances.all(), **update_fields)
                         _refresh_instance_qr_images(instance.instances.all())
                     
                     # Record Movement History for Allocation
@@ -432,7 +457,7 @@ def process_single_stock_item(instance):
 
                     # Update instances
                     if instance.instances.exists():
-                        instance.instances.all().update(current_location=to_loc, status='AVAILABLE')
+                        audited_update(instance.instances.all(), current_location=to_loc, status='AVAILABLE')
                         _refresh_instance_qr_images(instance.instances.all())
                     
                     # Record Movement History for Return
@@ -472,13 +497,13 @@ def process_single_stock_item(instance):
                             update_fields = {'current_location': to_loc, 'status': 'AVAILABLE'}
                             if to_loc.is_store:
                                 update_fields['authority_store'] = to_loc
-                            instance.accepted_instances.all().update(**update_fields)
+                            audited_update(instance.accepted_instances.all(), **update_fields)
                             _refresh_instance_qr_images(instance.accepted_instances.all())
                         else:
                             update_fields = {'current_location': to_loc, 'status': 'AVAILABLE'}
                             if to_loc.is_store:
                                 update_fields['authority_store'] = to_loc
-                            instance.instances.all().update(**update_fields)
+                            audited_update(instance.instances.all(), **update_fields)
                             _refresh_instance_qr_images(instance.instances.all())
                      
                     logger.info(f"[SIGNAL] COMPLETED RECEIPT (TRANSFER): Incremented {effective_qty} {item.name} in {to_loc.name}")
@@ -498,7 +523,7 @@ def process_single_stock_item(instance):
                 StockRecord.update_balance(item, to_loc, batch=batch, in_transit_change=-effective_qty)
 
                 if instance.instances.exists():
-                    instance.instances.all().update(current_location=to_loc, status='AVAILABLE')
+                    audited_update(instance.instances.all(), current_location=to_loc, status='AVAILABLE')
                     _refresh_instance_qr_images(instance.instances.all())
 
                 original_issue = entry.reference_entry.reference_entry
@@ -523,10 +548,10 @@ def process_single_stock_item(instance):
                     # Mark allocation records collectively as returned or just delete if it's a hard cancel?
                     # Let's mark as returned/cancelled
                     from .models.allocation_model import StockAllocation, AllocationStatus
-                    StockAllocation.objects.filter(stock_entry=entry, item=item, batch=batch).update(status=AllocationStatus.RETURNED)
+                    audited_update(StockAllocation.objects.filter(stock_entry=entry, item=item, batch=batch), status=AllocationStatus.RETURNED)
                     
                     if instance.instances.exists():
-                        instance.instances.all().update(status='AVAILABLE')
+                        audited_update(instance.instances.all(), status='AVAILABLE')
                         _refresh_instance_qr_images(instance.instances.all())
                 else:
                     # Reverse physical decrement
@@ -696,14 +721,14 @@ def process_m2m_instances(sender, instance, action, pk_set, **kwargs):
             update_fields = {'status': 'ALLOCATED'}
             if to_loc and not to_loc.is_store:
                 update_fields['current_location'] = to_loc
-            ItemInstance.objects.filter(pk__in=pk_set).update(**update_fields)
+            audited_update(ItemInstance.objects.filter(pk__in=pk_set), **update_fields)
             _refresh_instance_qr_images(ItemInstance.objects.filter(pk__in=pk_set))
             logger.info(f"Marked {len(pk_set)} instances as ALLOCATED for {entry.entry_number}")
         elif to_loc:
             update_fields = {'current_location': to_loc}
             if to_loc.is_store:
                 update_fields['authority_store'] = to_loc
-            ItemInstance.objects.filter(pk__in=pk_set).update(**update_fields)
+            audited_update(ItemInstance.objects.filter(pk__in=pk_set), **update_fields)
             _refresh_instance_qr_images(ItemInstance.objects.filter(pk__in=pk_set))
             logger.info(f"Updated {len(pk_set)} instances to location {to_loc.name}")
 
@@ -719,7 +744,9 @@ def auto_generate_stock_from_inspection(sender, instance, created, **kwargs):
     if StockEntry.objects.filter(inspection_certificate=instance, entry_type='RECEIPT').exists():
         return
 
-    with transaction.atomic():
+    # QR PNGs are rendered once, after the completion commits (audit M-8).
+    schedule_qr = lambda ids: transaction.on_commit(partial(_render_deferred_qr_images, ids))
+    with transaction.atomic(), defer_qr_rendering(schedule_qr):
         # 1. Setup Stores
         root_location = Location.objects.order_by('id').first()
         if not root_location or not root_location.auto_created_store:

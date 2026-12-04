@@ -15,7 +15,8 @@ Cost model:
   * nothing is done on ``post_init``, so list queries are never taxed.
 
 Known blind spots (they bypass model signals): ``QuerySet.update()``,
-``bulk_create()``, ``bulk_update()`` and raw SQL.
+``bulk_create()``, ``bulk_update()`` and raw SQL. For ``update()``, call
+``audited_update(queryset, **values)`` instead (audit M-13).
 """
 from __future__ import annotations
 
@@ -286,6 +287,56 @@ def _register(change: dict, using: str) -> None:
             write_standalone_change(change, ctx)
 
     transaction.on_commit(_on_commit, using=using, robust=True)
+
+
+def audited_update(queryset, **values):
+    """``queryset.update(**values)`` that still writes the audit trail (audit M-13).
+
+    ``QuerySet.update()`` skips model signals, so status and location changes
+    made in bulk left no AuditChange. This runs the same single UPDATE, then
+    records one UPDATE change per row whose values actually changed. It does
+    not call ``save()``, so no other save side effects run, exactly as with
+    ``update()``. Returns the number of rows updated.
+    """
+    model = queryset.model
+    using = queryset.db
+    if not audit_enabled() or not is_audited(model):
+        return queryset.update(**values)
+
+    fields = [model._meta.get_field(name) for name in values]
+    tracked = [field for field in fields if not _is_ignored(field)]
+    manager = model._base_manager.using(using)
+    before_rows = {
+        row['pk']: row
+        for row in manager.filter(pk__in=queryset.values('pk')).values('pk', *[f.attname for f in tracked])
+    }
+    if not before_rows:
+        return 0
+    count = manager.filter(pk__in=list(before_rows)).update(**values)
+    if not tracked:
+        return count
+
+    labels = {}
+
+    def shown(field, value, instance=None):
+        # A bulk move gives many rows the same new location: label it once.
+        key = (field.name, value)
+        if key not in labels:
+            labels[key] = _display(field, value, instance, allow_query=True)
+        return labels[key]
+
+    for instance in manager.filter(pk__in=list(before_rows)):
+        row = before_rows[instance.pk]
+        entries = []
+        for field in tracked:
+            before = _normalize(field, row[field.attname])
+            after = _normalize(field, getattr(instance, field.attname))
+            if before == after:
+                continue
+            entries.append(_field_entry(field, shown(field, before), shown(field, after, instance)))
+        if entries:
+            _register(_change(instance, ChangeOperation.UPDATE, entries), using)
+    return count
 
 
 # ---------------------------------------------------------------------------

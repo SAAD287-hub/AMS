@@ -32,14 +32,20 @@ class AccountBoundaryTests(TestCase):
         self.assertIn(self.client.get(path).status_code, (403, 404))
         self.assertIn(self.client.patch(path, {'first_name': 'Intruder'}, format='json').status_code, (403, 404))
 
-    def test_own_profile_cannot_assign_locations_but_can_change_ai_preference(self):
+    def test_own_profile_cannot_assign_locations_or_enable_the_assistant(self):
         root = Location.objects.create(name='Boundary root', location_type=LocationType.DEPARTMENT)
-        response = self.client.patch(f'/api/users/profiles/{self.user.profile.pk}/', {
+        # Enabling the assistant is an administrator's decision (audit M-23).
+        refused = self.client.patch(f'/api/users/profiles/{self.user.profile.pk}/', {
             'assigned_locations': [root.pk], 'ai_enabled': True, 'is_active': False,
+        }, format='json')
+        self.assertEqual(refused.status_code, 403)
+
+        response = self.client.patch(f'/api/users/profiles/{self.user.profile.pk}/', {
+            'assigned_locations': [root.pk], 'ai_enabled': False, 'is_active': False,
         }, format='json')
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['assigned_locations'], [])
-        self.assertTrue(response.data['ai_enabled'])
+        self.assertFalse(response.data['ai_enabled'])
         self.assertTrue(response.data['is_active'])
 
     def test_profile_manager_cannot_assign_locations_without_assignment_permission(self):

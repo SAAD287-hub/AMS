@@ -1,3 +1,7 @@
+import copy
+
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.db.models import Q
 from rest_framework import serializers
 from ..models.category_model import Category, CategoryRateHistory
 from ..services.deletion_policy import get_delete_blockers
@@ -42,6 +46,51 @@ class CategorySerializer(serializers.ModelSerializer):
 
     def get_can_delete(self, obj):
         return not self._delete_blockers(obj)
+
+    def validate_parent_category(self, parent):
+        # Audit M-7: a parent cycle made the inheritance getters recurse forever.
+        if parent is None or self.instance is None:
+            return parent
+        ancestor, seen = parent, set()
+        while ancestor is not None and ancestor.pk not in seen:
+            if ancestor.pk == self.instance.pk:
+                raise serializers.ValidationError("A category cannot be placed under itself or its own subcategory.")
+            seen.add(ancestor.pk)
+            ancestor = ancestor.parent_category
+        if parent.pk != self.instance.parent_category_id and self.instance.subcategories.exists():
+            raise serializers.ValidationError(
+                "This category has subcategories, so it cannot become a subcategory (only 2 levels are allowed)."
+            )
+        return parent
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        instance = self.instance
+
+        # Audit M-7: items with no tracking type of their own fall back to the
+        # category's, so changing it would silently re-type their stock.
+        if instance is not None and 'tracking_type' in attrs and attrs['tracking_type'] != instance.tracking_type:
+            from ..models.item_model import Item
+            dependants = Item.objects.filter(Q(tracking_type__isnull=True) | Q(tracking_type='')).filter(
+                Q(category=instance) | Q(category__parent_category=instance, category__tracking_type__isnull=True)
+            )
+            if dependants.exists():
+                raise serializers.ValidationError({
+                    'tracking_type': "Items in this category rely on its tracking type, so it cannot change.",
+                })
+
+        # Audit M-7: run the model's own hierarchy rules, which DRF skips.
+        candidate = copy.copy(instance) if instance is not None else Category()
+        for field, value in attrs.items():
+            if field != 'notes':
+                setattr(candidate, field, value)
+        try:
+            candidate.clean()
+        except DjangoValidationError as exc:
+            if hasattr(exc, 'message_dict'):
+                raise serializers.ValidationError(exc.message_dict)
+            raise serializers.ValidationError({'non_field_errors': exc.messages})
+        return attrs
 
     def create(self, validated_data):
         request_user = validated_data.pop('request_user', None)

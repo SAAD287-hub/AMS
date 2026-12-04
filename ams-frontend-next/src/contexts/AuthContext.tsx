@@ -1,7 +1,9 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
-import { apiFetch } from "@/lib/api";
+import { createContext, useContext, useState, useEffect, useCallback, useRef, type ReactNode } from "react";
+import { apiFetch, SESSION_EXPIRED_EVENT } from "@/lib/api";
+import { handleSessionExpired } from "@/lib/sessionExpiry";
+import { setApiCacheOwner } from "@/lib/apiCache";
 
 export interface AuthUser {
   id: number;
@@ -33,13 +35,36 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthUser | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const signedInRef = useRef(false);
+  useEffect(() => {
+    signedInRef.current = user !== null;
+  }, [user]);
 
   // Check if already authenticated on mount
   useEffect(() => {
     apiFetch<AuthUser>("/auth/users/me/")
-      .then(setUser)
-      .catch(() => setUser(null))
+      .then(me => {
+        setApiCacheOwner(me.id);
+        setUser(me);
+      })
+      .catch(() => {
+        setApiCacheOwner(null);
+        setUser(null);
+      })
       .finally(() => setIsLoading(false));
+  }, []);
+
+  // A refresh the server rejected means the session is over (audit M-17):
+  // drop the user and go to the login page instead of leaving a dead dashboard.
+  useEffect(() => {
+    const onExpired = () => {
+      if (!signedInRef.current) return; // e.g. the first visit to /login
+      setApiCacheOwner(null);
+      setUser(null);
+      handleSessionExpired();
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
   }, []);
 
   const login = useCallback(async (username: string, password: string) => {
@@ -49,6 +74,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     // After login, fetch the current user
     const me = await apiFetch<AuthUser>("/auth/users/me/");
+    setApiCacheOwner(me.id); // before any page reads the cache as this user
     setUser(me);
   }, []);
 
@@ -56,6 +82,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await apiFetch("/auth/cookie/logout/", { method: "POST" });
     } finally {
+      setApiCacheOwner(null);
       setUser(null);
     }
   }, []);

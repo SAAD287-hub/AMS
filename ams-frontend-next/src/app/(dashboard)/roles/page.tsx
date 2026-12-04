@@ -18,6 +18,7 @@ import {
 import { relTime, formatListSummary } from "@/lib/userUiShared";
 import { useCapabilities, type CapabilityLevel, type ModuleDependencies } from "@/contexts/CapabilitiesContext";
 import { Button } from "@/components/ui/button";
+import { minimalCsvCell } from "@/lib/csv";
 
 
 export type { ModuleDependencies };
@@ -214,14 +215,9 @@ function compactList(items: string[], max = 2) {
   return { shown, rest: items.length - shown.length };
 }
 
-function csvEscape(value: string | number | null | undefined) {
-  const text = String(value ?? "");
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
-}
-
 function buildRoleCsv(rows: RoleViewItem[]) {
   const headers = ["Role ID", "Role Name", "Assigned Users", "Permissions Count", "Inspection Stages", "Module Assignments", "Permissions", "Codenames", "Created At"];
-  const lines = [headers.map(csvEscape).join(",")];
+  const lines = [headers.map(minimalCsvCell).join(",")];
 
   rows.forEach(({ role, permissions, selections }) => {
     const moduleSummary = Object.entries(selections)
@@ -242,7 +238,7 @@ function buildRoleCsv(rows: RoleViewItem[]) {
         permissionNames.join(" | "),
         codenames.join(" | "),
         role.created_at ?? "",
-      ].map(csvEscape).join(","),
+      ].map(minimalCsvCell).join(","),
     );
   });
 

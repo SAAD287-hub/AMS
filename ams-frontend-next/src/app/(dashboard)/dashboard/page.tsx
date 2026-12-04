@@ -489,7 +489,8 @@ export default function DashboardPage() {
 
     // Cache key encodes which permissions the user has, so a role change
     // mid-session doesn't surface the previous role's cached data.
-    const accessKey = `${access.stock ? 1 : 0}-${access.stockEntries ? 1 : 0}-${access.inspections ? 1 : 0}-${access.maintenance ? 1 : 0}-${access.depreciation ? 1 : 0}`;
+    // Keyed by user as well, so a later sign-in on the same tab never sees this user's figures (audit M-14).
+    const accessKey = `${user?.id ?? "anon"}:${access.stock ? 1 : 0}-${access.stockEntries ? 1 : 0}-${access.inspections ? 1 : 0}-${access.maintenance ? 1 : 0}-${access.depreciation ? 1 : 0}`;
 
     if (
       dashboardCache
@@ -546,7 +547,7 @@ export default function DashboardPage() {
     return () => {
       cancelled = true;
     };
-  }, [access.depreciation, access.inspections, access.maintenance, access.stock, access.stockEntries, capabilitiesLoading]);
+  }, [access.depreciation, access.inspections, access.maintenance, access.stock, access.stockEntries, capabilitiesLoading, user?.id]);
 
   const totals = useMemo(() => {
     const stockTotal = n(data.stock?.total);

@@ -65,19 +65,42 @@ export async function cachedApiFetch<T>(
   const pending = inflight.get(key) as Promise<T> | undefined;
   if (pending) return pending;
   const request = opts.fetcher ? opts.fetcher(url) : apiFetch<T>(url, { signal: opts.signal });
-  const next = request.then(
+  const startedIn = generation;
+  const next: Promise<T> = request.then(
     (data) => {
-      cache.set(key, { at: Date.now(), ttlMs, data });
-      inflight.delete(key);
+      if (startedIn === generation) {
+        cache.set(key, { at: Date.now(), ttlMs, data });
+        if (inflight.get(key) === next) inflight.delete(key);
+      }
       return data;
     },
     (err) => {
-      inflight.delete(key);
+      if (inflight.get(key) === next) inflight.delete(key);
       throw err;
     },
   );
   inflight.set(key, next as Promise<unknown>);
   return next;
+}
+
+/**
+ * The user the cached responses belong to (audit M-14). The cache lives at
+ * module scope, so on a shared PC the next user to sign in could be served
+ * the previous user's lists, fetched with that user's wider scope. The auth
+ * context reports every sign-in and sign-out here; a different owner (or
+ * none) empties the cache and forgets in-flight requests.
+ */
+let cacheOwner: number | null = null;
+// Bumped on every owner change; a response that arrives for an older
+// generation is returned to its caller but never stored.
+let generation = 0;
+
+export function setApiCacheOwner(userId: number | null): void {
+  if (userId === cacheOwner) return;
+  cacheOwner = userId;
+  generation += 1;
+  cache.clear();
+  inflight.clear();
 }
 
 /** Drop every entry whose cache key matches the given prefix (startsWith). */
@@ -150,6 +173,7 @@ export function useCachedApi<T>(
     if (!current.url || !current.enabled) return;
     setError(null);
     setIsLoading(true);
+    const startedIn = generation;
     try {
       const value = bypassCache
         ? await apiFetch<T>(current.url)
@@ -157,7 +181,7 @@ export function useCachedApi<T>(
             cacheKey: current.cacheKey,
             ttlMs: current.ttlMs,
           });
-      if (bypassCache) {
+      if (bypassCache && startedIn === generation) {
         cache.set(buildKey(current.url, current.cacheKey), {
           at: Date.now(),
           ttlMs: current.ttlMs ?? DEFAULT_TTL_MS,

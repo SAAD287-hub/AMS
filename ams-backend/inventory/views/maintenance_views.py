@@ -3,7 +3,7 @@ from datetime import timedelta
 from django.db import transaction
 from django.db.models import F, Prefetch, Q
 from django.utils import timezone
-from rest_framework import permissions, status, viewsets
+from rest_framework import permissions, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
@@ -44,6 +44,26 @@ def _log_work_order(work_order, *, event_type, user, from_status="", to_status="
         performed_by=user if user and user.is_authenticated else None,
         **extra,
     )
+
+
+CLOSED_STATUSES = {MaintenanceStatus.COMPLETED, MaintenanceStatus.CANCELLED}
+
+
+class MaintenanceCompletionSerializer(serializers.Serializer):
+    """Closing details accepted by ``complete`` (audit M-5).
+
+    The action used to copy raw request values onto the model, so a negative
+    cost was stored and a malformed date raised a 500.
+    """
+
+    actual_cost = serializers.DecimalField(max_digits=14, decimal_places=2, min_value=0, required=False)
+    failure_mode = serializers.CharField(max_length=180, allow_blank=True, required=False)
+    root_cause = serializers.CharField(max_length=180, allow_blank=True, required=False)
+    condition_before = serializers.CharField(max_length=180, allow_blank=True, required=False)
+    condition_after = serializers.CharField(max_length=180, allow_blank=True, required=False)
+    outcome_notes = serializers.CharField(allow_blank=True, required=False)
+    next_due_date = serializers.DateField(allow_null=True, required=False)
+    follow_up_required = serializers.BooleanField(required=False)
 
 
 class MaintenanceWorkOrderViewSet(viewsets.ModelViewSet):
@@ -132,8 +152,38 @@ class MaintenanceWorkOrderViewSet(viewsets.ModelViewSet):
         )
 
     def perform_update(self, serializer):
-        self._ensure_target_in_scope(serializer.validated_data, current=serializer.instance)
-        serializer.save()
+        work_order = serializer.instance
+        # Audit M-5: a closed order is a record, and every edit is logged.
+        if work_order.status in CLOSED_STATUSES:
+            raise serializers.ValidationError({"detail": "Completed or cancelled work orders cannot be edited."})
+        self._ensure_target_in_scope(serializer.validated_data, current=work_order)
+        changed = sorted(
+            field for field, value in serializer.validated_data.items()
+            if getattr(work_order, field, None) != value
+        )
+        work_order = serializer.save()
+        if changed:
+            _log_work_order(
+                work_order,
+                event_type=MaintenanceLogEvent.UPDATED,
+                user=self.request.user,
+                from_status=work_order.status,
+                to_status=work_order.status,
+                notes=f"Updated: {', '.join(changed)}.",
+            )
+
+    def destroy(self, request, *args, **kwargs):
+        work_order = self.get_object()
+        # Audit M-5: deleting cascades the order's history, and a started order
+        # may hold its asset in MAINTENANCE. Once work starts, cancel instead.
+        if work_order.status in CLOSED_STATUSES or work_order.started_at or work_order.status in {
+            MaintenanceStatus.IN_PROGRESS, MaintenanceStatus.ON_HOLD,
+        }:
+            return Response(
+                {"detail": "Only work orders that have not started can be deleted. Cancel this one instead."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return super().destroy(request, *args, **kwargs)
 
     def _ensure_target_in_scope(self, attrs, current=None):
         accessible_locations = get_item_scope_locations(self.request.user, self.request.query_params.getlist("scope"))
@@ -192,6 +242,15 @@ class MaintenanceWorkOrderViewSet(viewsets.ModelViewSet):
         work_order = self.get_object()
         if work_order.status in {MaintenanceStatus.COMPLETED, MaintenanceStatus.CANCELLED}:
             return Response({"detail": "Completed or cancelled work orders cannot be started."}, status=status.HTTP_400_BAD_REQUEST)
+        # Audit M-5: starting a REQUESTED order skips approval, so only an
+        # approver may do that.
+        if work_order.status == MaintenanceStatus.REQUESTED and not (
+            request.user.is_superuser or request.user.has_perm("inventory.approve_maintenance")
+        ):
+            return Response(
+                {"detail": "This work order must be approved before work starts."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         previous_status = work_order.status
         now = timezone.now()
@@ -234,20 +293,13 @@ class MaintenanceWorkOrderViewSet(viewsets.ModelViewSet):
         if not action_taken:
             return Response({"action_taken": "Action taken is required to close maintenance."}, status=status.HTTP_400_BAD_REQUEST)
 
+        closing = MaintenanceCompletionSerializer(data=request.data)
+        closing.is_valid(raise_exception=True)
+
         previous_status = work_order.status
         now = timezone.now()
-        for field in (
-            "actual_cost",
-            "failure_mode",
-            "root_cause",
-            "condition_before",
-            "condition_after",
-            "outcome_notes",
-            "next_due_date",
-            "follow_up_required",
-        ):
-            if field in request.data:
-                setattr(work_order, field, request.data.get(field))
+        for field, value in closing.validated_data.items():
+            setattr(work_order, field, value)
         work_order.action_taken = action_taken
         work_order.status = MaintenanceStatus.COMPLETED
         work_order.completed_by = request.user

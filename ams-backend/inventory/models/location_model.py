@@ -1,5 +1,5 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false, reportCallIssue=false
-from django.db import models
+from django.db import models, transaction
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 import logging
@@ -237,6 +237,10 @@ class Location(models.Model):
         if not self.code:
             self.code = self.generate_location_code()
 
+        old_path = None
+        if self.pk:
+            old_path = Location.objects.filter(pk=self.pk).values_list('hierarchy_path', flat=True).first()
+
         if self.parent_location:
             self.hierarchy_level = self.parent_location.hierarchy_level + 1
             self.hierarchy_path = f"{self.parent_location.hierarchy_path}/{self.code}"
@@ -244,7 +248,32 @@ class Location(models.Model):
             self.hierarchy_level = 0
             self.hierarchy_path = self.code
 
-        super().save(*args, **kwargs)
+        update_fields = kwargs.get('update_fields')
+        path_saved = update_fields is None or 'hierarchy_path' in update_fields
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            if path_saved and old_path is not None and old_path != self.hierarchy_path:
+                self._rebuild_descendant_paths()
+
+    def _rebuild_descendant_paths(self):
+        """Carry a moved/renamed location's path down to its sub-locations.
+
+        Scope checks match on hierarchy_path, so without this a moved subtree
+        kept its old department's path and stayed in that department's scope
+        (audit M-1). Walks parent links, not the old path prefix, and writes
+        with update() so no save() side effects run per row.
+        """
+        frontier = [(self.pk, self.hierarchy_path, self.hierarchy_level)]
+        seen = {self.pk}
+        while frontier:
+            parent_id, parent_path, parent_level = frontier.pop()
+            for child_id, code in Location.objects.filter(parent_location_id=parent_id).values_list('pk', 'code'):
+                if child_id in seen:
+                    continue
+                seen.add(child_id)
+                path = f"{parent_path}/{code}"
+                Location.objects.filter(pk=child_id).update(hierarchy_path=path, hierarchy_level=parent_level + 1)
+                frontier.append((child_id, path, parent_level + 1))
 
     def generate_location_code(self):
         type_prefix = {

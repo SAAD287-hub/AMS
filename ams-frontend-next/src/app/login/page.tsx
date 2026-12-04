@@ -1,11 +1,12 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
 import { friendlyMessage } from "@/lib/api";
+import { SESSION_EXPIRED_MESSAGE, wasRedirectedForExpiry } from "@/lib/sessionExpiry";
 
 
 export default function LoginPage() {
@@ -17,6 +18,11 @@ export default function LoginPage() {
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Read after mount so the server and client render the same markup.
+  useEffect(() => {
+    if (wasRedirectedForExpiry(window.location.search)) setError(SESSION_EXPIRED_MESSAGE);
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();

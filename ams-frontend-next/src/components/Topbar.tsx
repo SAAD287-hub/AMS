@@ -208,6 +208,7 @@ function ProfileSettingsModal({
   firstName,
   lastName,
   chatbotEnabled,
+  canEnableChatbot,
   preferences,
   onClose,
   onSave,
@@ -222,6 +223,8 @@ function ProfileSettingsModal({
   firstName: string;
   lastName: string;
   chatbotEnabled: boolean;
+  /** Only an administrator may switch the assistant on (audit M-23). */
+  canEnableChatbot: boolean;
   preferences: ProfileSettingsPreferences;
   onClose: () => void;
   onSave: (result: ProfileSettingsResult) => void;
@@ -415,6 +418,8 @@ function ProfileSettingsModal({
                     title="Enable chatbot"
                     checked={draftChatbotEnabled}
                     onChange={setDraftChatbotEnabled}
+                    disabled={!chatbotEnabled && !canEnableChatbot}
+                    note={!chatbotEnabled && !canEnableChatbot ? "An administrator enables the chatbot." : null}
                   />
                 </div>
               </section>
@@ -579,7 +584,8 @@ const PANEL_POLL_MS = 15_000;
 
 export function Topbar({ breadcrumb }: TopbarProps) {
   const router = useRouter();
-  const { user, logout, updateUser } = useAuth();
+  const { user, logout, updateUser, can } = useAuth();
+  const canEnableChatbot = can("edit_user_accounts");
   const { summary, alerts, feed, isPanelLoading, loadPanelData, loadUnread, markRead, markUnread, dismissNotification, markAllRead, clearFeed } = useNotifications();
   const [panelOpen, setPanelOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -797,6 +803,7 @@ export function Topbar({ breadcrumb }: TopbarProps) {
         firstName={user?.first_name || ""}
         lastName={user?.last_name || ""}
         chatbotEnabled={user?.ai_enabled === true}
+        canEnableChatbot={canEnableChatbot}
         preferences={profilePreferences}
         onClose={() => setProfileOpen(false)}
         onSave={handleSaveProfileSettings}

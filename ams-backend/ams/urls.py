@@ -17,7 +17,6 @@ Including another URLconf
 from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
-from django.conf.urls.static import static
 from ams.auth_views import CookieLoginView, CookieRefreshView, CookieLogoutView, CsrfTokenView
 from ams.capabilities_view import capabilities as capabilities_view
 from ams.voice import VoicePermitView
@@ -48,6 +47,18 @@ urlpatterns = [
 if settings.ENABLE_SILK:
     urlpatterns.append(path('silk/', include('silk.urls', namespace='silk')))
 
-# Django's static() helper serves media locally while DEBUG=True.
-# The deployment web server must serve MEDIA_ROOT when DEBUG=False.
-urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# Media is served locally only while DEBUG=True; the deployment web server
+# serves MEDIA_ROOT when DEBUG=False. Inspection documents are never served
+# from here: they go through the authenticated, scope-checked
+# /api/inventory/inspections/<id>/documents/<doc>/download/ view (audit M-9).
+if settings.DEBUG:
+    from django.urls import re_path
+    from django.views.static import serve as serve_media
+
+    urlpatterns += [
+        re_path(
+            r'^%s(?!inspection_docs/)(?P<path>.*)$' % settings.MEDIA_URL.lstrip('/'),
+            serve_media,
+            {'document_root': settings.MEDIA_ROOT},
+        ),
+    ]

@@ -18,8 +18,8 @@ class StockAllocation(models.Model):
     These items are considered 'Allocated' and stay in the source store's total inventory count
     until they are either returned or consumed.
     """
-    item = models.ForeignKey(Item, on_delete=models.CASCADE, related_name='allocations')
-    batch = models.ForeignKey(ItemBatch, on_delete=models.CASCADE, null=True, blank=True)
+    item = models.ForeignKey(Item, on_delete=models.PROTECT, related_name='allocations')  # audit M-22
+    batch = models.ForeignKey(ItemBatch, on_delete=models.PROTECT, null=True, blank=True)
     source_location = models.ForeignKey(
         Location, 
         on_delete=models.PROTECT, 
@@ -77,4 +77,10 @@ class StockAllocation(models.Model):
             models.Index(fields=['stock_entry', 'item', 'batch'], name='stockalloc_entry_item_idx'),
             models.Index(fields=['status', 'allocated_to_person'], name='stockalloc_stat_person_idx'),
             models.Index(fields=['status', 'allocated_to_location'], name='stockalloc_stat_loc_idx'),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(status__in=AllocationStatus.values),
+                name='stockallocation_status_valid',
+            ),
         ]

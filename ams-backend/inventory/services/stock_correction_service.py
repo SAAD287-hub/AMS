@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from django.db import transaction
+from audit.signals import audited_update
 from django.db.models import Sum
 from django.utils import timezone
 from rest_framework import serializers
@@ -560,7 +561,8 @@ def _reduce_allocations(entry, line):
     )
 
     if line.affected_instance_ids:
-        ItemInstance.objects.filter(id__in=line.affected_instance_ids).update(
+        audited_update(
+            ItemInstance.objects.filter(id__in=line.affected_instance_ids),
             current_location=entry.from_location,
             status='AVAILABLE',
         )

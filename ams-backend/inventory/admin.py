@@ -17,6 +17,24 @@ from .models.maintenance_model import (
 from .models.accounting_unit_model import AccountingUnit
 
 
+class LedgerReadOnlyAdmin(admin.ModelAdmin):
+    """View-only admin for ledger tables (audit M-22).
+
+    Stock entries, balances and allocations change only through the stock
+    workflows, which also write the movement history and keep the balances
+    consistent. Editing them here skipped all of that.
+    """
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
 @admin.register(AccountingUnit)
 class AccountingUnitAdmin(admin.ModelAdmin):
     list_display = ('code', 'name', 'is_active', 'updated_at')
@@ -25,7 +43,7 @@ class AccountingUnitAdmin(admin.ModelAdmin):
     ordering = ('code',)
 
 @admin.register(StockAllocation)
-class StockAllocationAdmin(admin.ModelAdmin):
+class StockAllocationAdmin(LedgerReadOnlyAdmin):
     list_display = ('item', 'batch', 'source_location', 'status', 'allocated_at', 'return_date')
     list_filter = ('status', 'allocated_at', 'source_location')
     search_fields = ('remarks',)
@@ -93,15 +111,24 @@ class PersonAdmin(admin.ModelAdmin):
 
 class StockEntryItemInline(admin.TabularInline):
     model = StockEntryItem
-    extra = 1
+    extra = 0
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 @admin.register(StockRecord)
-class StockRecordAdmin(admin.ModelAdmin):
+class StockRecordAdmin(LedgerReadOnlyAdmin):
     list_display = ('item', 'batch', 'location', 'quantity', 'last_updated')
     list_filter = ('item', 'location')
 
 @admin.register(StockEntry)
-class StockEntryAdmin(admin.ModelAdmin):
+class StockEntryAdmin(LedgerReadOnlyAdmin):
     list_display = ('entry_number', 'entry_type', 'from_location', 'to_location', 'issued_to', 'status', 'entry_date')
     list_filter = ('entry_type', 'status', 'entry_date')
     search_fields = ('entry_number', 'remarks')

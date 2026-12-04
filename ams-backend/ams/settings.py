@@ -247,6 +247,9 @@ AUDIT_LOG_ENABLED = config('AUDIT_LOG_ENABLED', default=True, cast=bool)
 
 VOICE_MINUTE_LIMIT = config('VOICE_MINUTE_LIMIT', default=20, cast=int)
 VOICE_DAILY_LIMIT = config('VOICE_DAILY_LIMIT', default=200, cast=int)
+# Assistant chat requests per user per day (audit M-23); each one sends
+# inventory data the user can see to the external model provider.
+AI_CHAT_DAILY_LIMIT = config('AI_CHAT_DAILY_LIMIT', default=200, cast=int)
 
 CSRF_TRUSTED_ORIGINS = config(
     'CSRF_TRUSTED_ORIGINS',
@@ -353,6 +356,11 @@ COOKIE_DOMAIN = config('COOKIE_DOMAIN', default='').strip() or None
 SESSION_COOKIE_DOMAIN = COOKIE_DOMAIN
 CSRF_COOKIE_DOMAIN = COOKIE_DOMAIN
 
+
+# Largest quantity one inspection line may tender (audit M-8). Completing a
+# certificate creates one ItemInstance per accepted unit of an individually
+# tracked item, so this also bounds the work done in that request.
+INSPECTION_MAX_LINE_QUANTITY = config('INSPECTION_MAX_LINE_QUANTITY', default=10000, cast=int)
 
 # Logging (audit M-11). Without this, DEBUG=False drops the app's own
 # log.info/log.exception calls and sends 500 tracebacks only to mail_admins,

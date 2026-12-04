@@ -18,7 +18,7 @@ These tests pin that only the owning side auto-applies, that increases are
 limited to available source stock (at request time and again at apply time),
 and that the approver field only ever names a real approver.
 """
-from django.contrib.auth.models import Permission, User
+from django.contrib.auth.models import Group, Permission, User
 from django.test import TestCase
 from rest_framework.test import APIClient
 
@@ -237,6 +237,59 @@ class StockCorrectionAuthorityTests(TestCase):
         self.assertIsNone(resp.data['approved_by'])
         self.assertIsNone(resp.data['approved_at'])
         self.assertIsNotNone(resp.data['applied_at'])
+
+    # ---- audit M-4: self-approval and the group-name bypass ------------------
+
+    def _central_store_manager(self, *perms):
+        user = User.objects.create_user(username=f'corr-csm-{User.objects.count()}', password='pw')
+        user.groups.add(Group.objects.get_or_create(name='Central Store Manager')[0])
+        user.user_permissions.add(*[_perm(codename) for codename in perms])
+        return user
+
+    def test_requester_cannot_approve_their_own_correction(self):
+        issue = self._completed_transfer(quantity=4)
+        requested = self._request(self.receiver, issue, 2)
+        self.assertEqual(requested.data['status'], 'REQUESTED', requested.data)
+
+        self.client.force_authenticate(self.receiver)
+        resp = self.client.post(f"{CORRECTIONS}{requested.data['id']}/approve/")
+
+        self.assertEqual(resp.status_code, 403, resp.data)
+        correction = StockCorrectionRequest.objects.get(pk=requested.data['id'])
+        self.assertEqual(correction.status, 'REQUESTED')
+        self.assertIsNone(correction.approved_by_id)
+
+    def test_another_approver_in_scope_can_still_approve(self):
+        issue = self._completed_transfer(quantity=4)
+        correction_id = self._request(self.receiver, issue, 2).data['id']
+
+        self.client.force_authenticate(self.sender)
+        resp = self.client.post(f'{CORRECTIONS}{correction_id}/approve/')
+
+        self.assertEqual(resp.status_code, 200, resp.data)
+        self.assertEqual(resp.data['approved_by'], self.sender.id)
+
+    def test_central_store_manager_group_alone_cannot_approve(self):
+        issue = self._completed_transfer(quantity=4)
+        correction_id = self._request(self.receiver, issue, 6).data['id']
+        manager = self._central_store_manager('view_stock_entries')
+
+        self.client.force_authenticate(manager)
+        resp = self.client.post(f'{CORRECTIONS}{correction_id}/approve/')
+
+        self.assertEqual(resp.status_code, 403, resp.data)
+        self.assertEqual(StockCorrectionRequest.objects.get(pk=correction_id).status, 'REQUESTED')
+
+    def test_central_store_manager_on_the_receiving_side_does_not_auto_apply(self):
+        issue = self._completed_transfer(quantity=4)
+        manager = self._central_store_manager('view_stock_entries', 'edit_stock_entries')
+        manager.profile.assigned_locations.add(self.child_store)
+
+        resp = self._request(manager, issue, 6)
+
+        self.assertEqual(resp.status_code, 201, resp.data)
+        self.assertEqual(resp.data['status'], 'REQUESTED')
+        self.assertFalse(self._generated(issue).exists())
 
     # ---- what must keep working ---------------------------------------------
 

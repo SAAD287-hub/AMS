@@ -1,3 +1,7 @@
+from django.db.models import TextField, Value
+from django.db.models.functions import Coalesce, Concat
+
+from ..models.history_model import MovementHistory
 from ..models.instance_model import InstanceStatus, ItemInstance
 from ..models.stock_record_model import StockRecord
 
@@ -52,6 +56,21 @@ def can_reverse_receipt(entry):
     return not reversal_blockers_for_receipt(entry)
 
 
+def _detach_movements(instances):
+    """Keep the movement rows of units a reversal removes (audit M-22 / D-4).
+
+    The rows used to be deleted with the unit (CASCADE); the FK is PROTECT
+    now. Each row keeps its item, entry and locations, loses the unit link,
+    and its remarks name the removed unit.
+    """
+    for inst in instances:
+        note = f'Unit {inst.serial_number or inst.pk} removed when the receipt was cancelled.'
+        MovementHistory.objects.filter(instance=inst).update(
+            instance=None,
+            remarks=Concat(Coalesce('remarks', Value(''), output_field=TextField()), Value(f' [{note}]'), output_field=TextField()),
+        )
+
+
 def apply_receipt_reversal(entry):
     """
     Decrement stock, delete auto-created instances for an originating RECEIPT
@@ -66,6 +85,7 @@ def apply_receipt_reversal(entry):
         instances = list(item_entry.instances.all())
         if instances:
             StockRecord.update_balance(item_entry.item, to_loc, quantity_change=-len(instances), batch=item_entry.batch)
+            _detach_movements(instances)
             ItemInstance.objects.filter(pk__in=[inst.pk for inst in instances]).delete()
         else:
             StockRecord.update_balance(item_entry.item, to_loc, quantity_change=-item_entry.quantity, batch=item_entry.batch)
