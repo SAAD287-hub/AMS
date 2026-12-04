@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { apiFetch, apiRequest, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, apiRequest, type Page } from "@/lib/api";
 import { useCopilotForm, type CopilotFormField } from "@/hooks/useCopilotForm";
 import { searchCentralRegisterItemOptions } from "@/lib/inspectionCopilotForm";
 import { ensureValueInOptions, normalizeCopilotSubmitError } from "@/lib/copilotFormRuntime";
@@ -284,12 +284,9 @@ export function InspectionModal({
     if (!open) return;
     setRefsLoading(true);
     Promise.all([
-      apiFetch<Page<InspectionLocationOption> | InspectionLocationOption[]>("/api/inventory/locations/?page_size=500")
-        .then(data => (Array.isArray(data) ? data : data.results)),
-      apiFetch<Page<InspectionItemOption> | InspectionItemOption[]>("/api/inventory/items/?page_size=500")
-        .then(data => (Array.isArray(data) ? data : data.results)),
-      apiFetch<Page<InspectionStockRegisterOption> | InspectionStockRegisterOption[]>("/api/inventory/stock-registers/?page_size=500")
-        .then(data => (Array.isArray(data) ? data : data.results)),
+      fetchAllPages<InspectionLocationOption>("/api/inventory/locations/?page_size=500"),
+      fetchAllPages<InspectionItemOption>("/api/inventory/items/?page_size=500"),
+      fetchAllPages<InspectionStockRegisterOption>("/api/inventory/stock-registers/?page_size=500"),
     ])
       .then(([loadedLocations, loadedItems, loadedRegisters]) => {
         const standaloneLocations = loadedLocations.filter(location => location.is_standalone);

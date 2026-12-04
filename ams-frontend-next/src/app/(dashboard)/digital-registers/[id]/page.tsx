@@ -6,7 +6,7 @@ import { useParams, useRouter } from "next/navigation";
 import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/ui/button";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { type StockRegisterRecord } from "@/lib/userUiShared";
 
 interface StockRegisterWithDepartment extends StockRegisterRecord {
@@ -160,10 +160,10 @@ export default function DigitalRegisterDetailPage() {
     setEntriesLoading(true);
     setEntriesError(null);
     try {
-      const data = await apiFetch<Page<StockEntryRecord> | StockEntryRecord[]>(
-        `/api/inventory/stock-registers/${registerId}/entries/`,
+      const data = await fetchAllPages<StockEntryRecord>(
+        `/api/inventory/stock-registers/${registerId}/entries/?page_size=500`,
       );
-      setEntries(Array.isArray(data) ? data : data.results);
+      setEntries(data);
     } catch (err) {
       setEntriesError(err instanceof Error ? err.message : "Failed to load linked entries");
       setEntries([]);

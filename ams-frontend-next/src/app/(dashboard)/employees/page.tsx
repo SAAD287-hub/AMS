@@ -7,7 +7,7 @@ import { LocationScopePicker } from "@/components/AddUserModal";
 import { ListPagination } from "@/components/ListPagination";
 import { formatListSummary } from "@/lib/userUiShared";
 import { ThemedSelect } from "@/components/ThemedSelect";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { ADMIN_PERMISSIONS } from "@/lib/adminPermissions";
 import { useClientPagination } from "@/lib/listPagination";
@@ -402,8 +402,8 @@ export default function EmployeesPage() {
     setFetchError(null);
     try {
       const [employeePayload, locationPayload] = await Promise.all([
-        apiFetch<Page<Employee> | Employee[]>("/api/inventory/employees/?page_size=500"),
-        apiFetch<Page<ApiLocation> | ApiLocation[]>("/api/inventory/locations/assignable/"),
+        fetchAllPages<Employee>("/api/inventory/employees/?page_size=500"),
+        fetchAllPages<ApiLocation>("/api/inventory/locations/assignable/?page_size=500"),
       ]);
       setEmployees(normalizeList(employeePayload));
       setLocations(

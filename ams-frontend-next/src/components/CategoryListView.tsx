@@ -14,7 +14,7 @@ const CategoryModal = dynamic(
   () => import("@/components/CategoryModal").then(mod => ({ default: mod.CategoryModal })),
   { ssr: false },
 );
-import { apiFetch, friendlyMessage, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, friendlyMessage, type Page } from "@/lib/api";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { useCopilotAction } from "@/hooks/useCopilotAction";
 import { useCopilotListControls } from "@/hooks/useCopilotListControls";
@@ -314,8 +314,8 @@ export function CategoryListView({ variant, parentId }: CategoryListViewProps) {
     if (showLoading) setIsLoading(true);
     setFetchError(null);
     try {
-      const data = await apiFetch<Page<CategoryRecord> | CategoryRecord[]>("/api/inventory/categories/?page_size=500");
-      const records = Array.isArray(data) ? data : data.results;
+      const data = await fetchAllPages<CategoryRecord>("/api/inventory/categories/?page_size=500");
+      const records = data;
       setAllCategories(records);
       return true;
     } catch (err) {

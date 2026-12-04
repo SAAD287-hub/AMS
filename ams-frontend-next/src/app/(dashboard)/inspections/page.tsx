@@ -21,7 +21,7 @@ import {
   InspectionStagePill,
   RejectInspectionModal,
 } from "@/components/inspections/InspectionDialogs";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, fetchAllPages } from "@/lib/api";
 import { useAuth } from "@/contexts/AuthContext";
 import { useClientPagination } from "@/lib/listPagination";
 import { useCapabilities } from "@/contexts/CapabilitiesContext";
@@ -484,34 +484,13 @@ export default function InspectionsPage() {
           .map((id) => `location=${encodeURIComponent(id)}`)
           .join("&");
         const [data, locationsData] = await Promise.all([
-          apiFetch<
-            | InspectionRecord[]
-            | {
-                count: number;
-                next: string | null;
-                previous: string | null;
-                results: InspectionRecord[];
-              }
-          >(
-            `/api/inventory/inspections/${locationQuery ? `?${locationQuery}` : ""}`,
+          fetchAllPages<InspectionRecord>(
+            `/api/inventory/inspections/?page_size=500${locationQuery ? `&${locationQuery}` : ""}`,
           ),
-          apiFetch<
-            | InspectionLocationOption[]
-            | {
-                count: number;
-                next: string | null;
-                previous: string | null;
-                results: InspectionLocationOption[];
-              }
-          >("/api/inventory/locations/?page_size=500"),
+          fetchAllPages<InspectionLocationOption>("/api/inventory/locations/?page_size=500"),
         ]);
         setInspections(normalizeInspectionList(data));
-        setLocationOptions(
-          (Array.isArray(locationsData)
-            ? locationsData
-            : locationsData.results
-          ).filter((location) => location.is_standalone),
-        );
+        setLocationOptions(locationsData.filter((location) => location.is_standalone));
         return true;
       } catch (err) {
         setFetchError(

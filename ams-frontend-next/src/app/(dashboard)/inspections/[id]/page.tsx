@@ -18,7 +18,7 @@ import {
   Stage3Form,
   Stage4Form,
 } from "@/components/inspections/InspectionStageForms";
-import { ApiError, apiFetch, type Page } from "@/lib/api";
+import { ApiError, apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { useCapabilities } from "@/contexts/CapabilitiesContext";
 import {
   API_BASE,
@@ -947,9 +947,9 @@ export default function InspectionDetailPage() {
     let ignored = false;
     Promise.all([
       editableInspection.stage === "CENTRAL_REGISTER"
-        ? apiFetch<Page<InspectionItemOption> | InspectionItemOption[]>("/api/inventory/items/?page_size=500").then(normalizeApiList)
+        ? fetchAllPages<InspectionItemOption>("/api/inventory/items/?page_size=500").then(normalizeApiList)
         : Promise.resolve([] as InspectionItemOption[]),
-      apiFetch<Page<InspectionStockRegisterOption> | InspectionStockRegisterOption[]>("/api/inventory/stock-registers/?page_size=500").then(normalizeApiList),
+      fetchAllPages<InspectionStockRegisterOption>("/api/inventory/stock-registers/?page_size=500").then(normalizeApiList),
       editableInspection.department
         ? apiFetch<InspectionLocationDetail>(`/api/inventory/locations/${editableInspection.department}/`).catch(() => null)
         : Promise.resolve(null),
@@ -979,7 +979,7 @@ export default function InspectionDetailPage() {
     }
 
     let ignored = false;
-    apiFetch<Page<CopilotDepreciationAssetClassOption> | CopilotDepreciationAssetClassOption[]>("/api/inventory/depreciation/asset-classes/?page_size=500")
+    fetchAllPages<CopilotDepreciationAssetClassOption>("/api/inventory/depreciation/asset-classes/?page_size=500")
       .then(data => {
         if (ignored) return;
         setCopilotAssetClasses(normalizeApiList(data).filter(assetClass => assetClass.code && assetClass.name));

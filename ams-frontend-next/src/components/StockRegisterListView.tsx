@@ -19,7 +19,7 @@ import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { useCopilotAction } from "@/hooks/useCopilotAction";
 import { useCopilotListControls } from "@/hooks/useCopilotListControls";
 import { useCopilotReadable } from "@/hooks/useCopilotReadable";
-import { apiFetch, friendlyMessage, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, friendlyMessage, type Page } from "@/lib/api";
 import { buildCopilotListContext } from "@/lib/copilotPageContext";
 import { consumePendingOpen, SAME_PAGE_OPEN_EVENT } from "@/lib/copilotPendingAction";
 import { useClientPagination } from "@/lib/listPagination";
@@ -532,8 +532,8 @@ export function StockRegisterListView() {
     if (showLoading) setIsLoading(true);
     setFetchError(null);
     try {
-      const data = await apiFetch<Page<StockRegisterRecord> | StockRegisterRecord[]>("/api/inventory/stock-registers/?page_size=500");
-      setRegisters(Array.isArray(data) ? data : data.results);
+      const data = await fetchAllPages<StockRegisterRecord>("/api/inventory/stock-registers/?page_size=500");
+      setRegisters(data);
       return true;
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : "Failed to load stock registers");
@@ -547,8 +547,8 @@ export function StockRegisterListView() {
     setStoresLoading(true);
     setStoresError(null);
     try {
-      const data = await apiFetch<Page<LocationRecord> | LocationRecord[]>("/api/inventory/locations/?page_size=500");
-      setLocations(Array.isArray(data) ? data : data.results);
+      const data = await fetchAllPages<LocationRecord>("/api/inventory/locations/?page_size=500");
+      setLocations(data);
     } catch (err) {
       setStoresError(err instanceof Error ? err.message : "Failed to load stores");
       setLocations([]);

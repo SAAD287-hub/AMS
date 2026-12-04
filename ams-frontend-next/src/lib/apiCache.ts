@@ -47,7 +47,13 @@ function buildKey(url: string, cacheKey?: string): string {
  */
 export async function cachedApiFetch<T>(
   url: string,
-  opts: { cacheKey?: string; ttlMs?: number; signal?: AbortSignal } = {},
+  opts: {
+    cacheKey?: string;
+    ttlMs?: number;
+    signal?: AbortSignal;
+    /** Replaces the single GET, e.g. `fetchAllPages` for a whole list. */
+    fetcher?: (url: string) => Promise<T>;
+  } = {},
 ): Promise<T> {
   const key = buildKey(url, opts.cacheKey);
   const ttlMs = opts.ttlMs ?? DEFAULT_TTL_MS;
@@ -58,7 +64,8 @@ export async function cachedApiFetch<T>(
   }
   const pending = inflight.get(key) as Promise<T> | undefined;
   if (pending) return pending;
-  const next = apiFetch<T>(url, { signal: opts.signal }).then(
+  const request = opts.fetcher ? opts.fetcher(url) : apiFetch<T>(url, { signal: opts.signal });
+  const next = request.then(
     (data) => {
       cache.set(key, { at: Date.now(), ttlMs, data });
       inflight.delete(key);

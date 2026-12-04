@@ -458,3 +458,38 @@ export interface Page<T> {
   previous: string | null;
   results: T[];
 }
+
+function nextPagePath(next: string | null) {
+  if (!next) return null;
+  try {
+    const url = new URL(next);
+    return `${url.pathname}${url.search}`;
+  } catch {
+    return next;
+  }
+}
+
+/**
+ * Every row of a list endpoint, following `next` until the last page.
+ *
+ * The backend caps one page at 500 rows, so reading only `.results` silently
+ * dropped everything after the first page (audit H-12). Use this wherever the
+ * whole list is genuinely needed: option lists, exports, client-side tables.
+ * Keep `page_size=500` in the path to make as few requests as possible.
+ */
+export async function fetchAllPages<T>(initialPath: string): Promise<T[]> {
+  const results: T[] = [];
+  let path: string | null = initialPath;
+
+  while (path) {
+    const data: Page<T> | T[] = await apiFetch<Page<T> | T[]>(path);
+    if (Array.isArray(data)) {
+      results.push(...data);
+      break;
+    }
+    results.push(...data.results);
+    path = nextPagePath(data.next);
+  }
+
+  return results;
+}

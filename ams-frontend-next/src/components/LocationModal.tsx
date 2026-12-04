@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { ThemedSelect } from "@/components/ThemedSelect";
 import { LOCATION_TYPE_LABELS, locationTagCategoryLabel, locationTypeLabel, type LocationRecord, type LocationTagRecord } from "@/lib/userUiShared";
 import { useCopilotForm, type CopilotFormField } from "@/hooks/useCopilotForm";
@@ -251,10 +251,10 @@ export function LocationModal({ open, mode, location, createContext = "default",
     let cancelled = false;
 
     if (needsParentOptions) {
-      apiFetch<LocationRecord[] | Page<LocationRecord>>("/api/inventory/locations/?page_size=500")
+      fetchAllPages<LocationRecord>("/api/inventory/locations/?page_size=500")
         .then(data => {
           if (cancelled) return;
-          const records = Array.isArray(data) ? data : data.results;
+          const records = data;
           const options = location?.id ? records.filter(item => item.id !== location.id) : records;
           setParentLocations(options);
         })
@@ -267,10 +267,10 @@ export function LocationModal({ open, mode, location, createContext = "default",
         });
     }
 
-    apiFetch<LocationTagRecord[] | Page<LocationTagRecord>>("/api/inventory/location-tags/?page_size=500")
+    fetchAllPages<LocationTagRecord>("/api/inventory/location-tags/?page_size=500")
       .then(data => {
         if (cancelled) return;
-        setLocationTags(Array.isArray(data) ? data : data.results);
+        setLocationTags(data);
       })
       .catch(err => {
         if (cancelled) return;

@@ -6,7 +6,7 @@ import { ListPagination } from "@/components/ListPagination";
 import { ThemedSelect, type ThemedSelectOption } from "@/components/ThemedSelect";
 import { Topbar } from "@/components/Topbar";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { useClientPagination } from "@/lib/listPagination";
 import {
   formatDate,
@@ -350,13 +350,13 @@ export default function MaintenancePage() {
         batchData,
         locationData,
       ] = await Promise.all([
-        apiFetch<Page<MaintenanceWorkOrderRecord> | MaintenanceWorkOrderRecord[]>(`/api/inventory/maintenance/work-orders/?${query.toString()}`),
-        apiFetch<Page<MaintenancePlanRecord> | MaintenancePlanRecord[]>("/api/inventory/maintenance/plans/?page_size=500"),
-        apiFetch<Page<MaintenanceMeterReadingRecord> | MaintenanceMeterReadingRecord[]>("/api/inventory/maintenance/meter-readings/?page_size=500"),
-        canManage ? apiFetch<Page<InventoryItemOption> | InventoryItemOption[]>("/api/inventory/items/?page_size=500").catch(() => [] as InventoryItemOption[]) : ([] as InventoryItemOption[]),
-        canManage ? apiFetch<Page<InventoryInstanceOption> | InventoryInstanceOption[]>("/api/inventory/item-instances/?page_size=500").catch(() => [] as InventoryInstanceOption[]) : ([] as InventoryInstanceOption[]),
-        canManage ? apiFetch<Page<InventoryBatchOption> | InventoryBatchOption[]>("/api/inventory/item-batches/?page_size=500").catch(() => [] as InventoryBatchOption[]) : ([] as InventoryBatchOption[]),
-        canManage ? apiFetch<Page<LocationOptionRecord> | LocationOptionRecord[]>("/api/inventory/locations/?page_size=500").catch(() => [] as LocationOptionRecord[]) : ([] as LocationOptionRecord[]),
+        fetchAllPages<MaintenanceWorkOrderRecord>(`/api/inventory/maintenance/work-orders/?page_size=500&${query.toString()}`),
+        fetchAllPages<MaintenancePlanRecord>("/api/inventory/maintenance/plans/?page_size=500"),
+        fetchAllPages<MaintenanceMeterReadingRecord>("/api/inventory/maintenance/meter-readings/?page_size=500"),
+        canManage ? fetchAllPages<InventoryItemOption>("/api/inventory/items/?page_size=500").catch(() => [] as InventoryItemOption[]) : ([] as InventoryItemOption[]),
+        canManage ? fetchAllPages<InventoryInstanceOption>("/api/inventory/item-instances/?page_size=500").catch(() => [] as InventoryInstanceOption[]) : ([] as InventoryInstanceOption[]),
+        canManage ? fetchAllPages<InventoryBatchOption>("/api/inventory/item-batches/?page_size=500").catch(() => [] as InventoryBatchOption[]) : ([] as InventoryBatchOption[]),
+        canManage ? fetchAllPages<LocationOptionRecord>("/api/inventory/locations/?page_size=500").catch(() => [] as LocationOptionRecord[]) : ([] as LocationOptionRecord[]),
       ]);
       setWorkOrders(normalizeList(workOrderData));
       setPlans(normalizeList(planData));

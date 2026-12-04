@@ -12,7 +12,7 @@ const LocationModal = dynamic(
   () => import("@/components/LocationModal").then(mod => ({ default: mod.LocationModal })),
   { ssr: false },
 );
-import { apiFetch, friendlyMessage, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, friendlyMessage, type Page } from "@/lib/api";
 import { LOCATION_TAG_CATEGORY_LABELS, LOCATION_TYPE_LABELS, locationTagCategoryLabel, locationTypeLabel, relTime, type LocationRecord, type LocationTagRecord } from "@/lib/userUiShared";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { useCopilotAction } from "@/hooks/useCopilotAction";
@@ -127,8 +127,8 @@ function TagsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
     setLoading(true);
     setLoadError(null);
     try {
-      const data = await apiFetch<LocationTagRecord[] | Page<LocationTagRecord>>("/api/inventory/location-tags/?page_size=500");
-      setTags(Array.isArray(data) ? data : data.results);
+      const data = await fetchAllPages<LocationTagRecord>("/api/inventory/location-tags/?page_size=500");
+      setTags(data);
     } catch (err) {
       setLoadError(err instanceof Error ? err.message : "Failed to load tags.");
     } finally {
@@ -588,10 +588,8 @@ export function LocationListView({ variant, parentId }: LocationListViewProps) {
     if (showLoading) setIsLoading(true);
     setFetchError(null);
     try {
-      const data = await apiFetch<Page<LocationRecord> | LocationRecord[]>(
-        "/api/inventory/locations/?page_size=500",
-      );
-      setLocations(Array.isArray(data) ? data : data.results);
+      const data = await fetchAllPages<LocationRecord>("/api/inventory/locations/?page_size=500");
+      setLocations(data);
       return true;
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : "Failed to load locations");

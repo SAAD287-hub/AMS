@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Topbar } from "@/components/Topbar";
 import { Button } from "@/components/ui/button";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { formatListSummary } from "@/lib/userUiShared";
 import { useToast } from "@/components/Toast";
 
@@ -67,8 +67,8 @@ export function VendorsView() {
     setIsLoading(true);
     setFetchError(null);
     try {
-      const data = await apiFetch<VendorRecord[] | Page<VendorRecord>>("/api/inventory/vendors/?page_size=500");
-      const rows = Array.isArray(data) ? data : data.results;
+      const data = await fetchAllPages<VendorRecord>("/api/inventory/vendors/?page_size=500");
+      const rows = data;
       setVendors(rows);
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : "Failed to load vendors");

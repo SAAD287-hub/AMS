@@ -6,7 +6,7 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ThemedSelect } from "@/components/ThemedSelect";
 import { Topbar } from "@/components/Topbar";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { getStockEntryAcknowledgeTarget } from "@/lib/stockEntryMovementRows";
 import {
@@ -2345,7 +2345,7 @@ export default function StockEntryDetailPage() {
         entryData.reference_entry
           ? apiFetch<StockEntryRecord>(`/api/inventory/stock-entries/${entryData.reference_entry}/`).catch(() => null)
           : Promise.resolve(null),
-        apiFetch<Page<StockEntryRecord> | StockEntryRecord[]>(`/api/inventory/stock-entries/?reference_entry=${entryData.id}&page_size=100`),
+        fetchAllPages<StockEntryRecord>(`/api/inventory/stock-entries/?reference_entry=${entryData.id}&page_size=100`),
       ]);
       const relatedEntries = [entryData, referenceEntry, ...normalizeList(childrenData)]
         .filter((candidate): candidate is StockEntryRecord => Boolean(candidate));
@@ -2354,9 +2354,10 @@ export default function StockEntryDetailPage() {
         ? `/api/inventory/stock-registers/?page_size=500&store=${entryData.to_location}`
         : "/api/inventory/stock-registers/?page_size=500";
       const [registerData, instanceData] = await Promise.all([
-        apiFetch<Page<StockRegisterRecord> | StockRegisterRecord[]>(registerPath),
-        apiFetch<Page<StockEntryItemInstance> | StockEntryItemInstance[]>(
-          `/api/inventory/item-instances/?stock_entry_ids=${relatedEntryIds.join(",")}&page_size=1000`,
+        fetchAllPages<StockRegisterRecord>(registerPath),
+        // The backend caps a page at 500; page_size=1000 used to drop the rest.
+        fetchAllPages<StockEntryItemInstance>(
+          `/api/inventory/item-instances/?stock_entry_ids=${relatedEntryIds.join(",")}&page_size=500`,
         ),
       ]);
       setEntry(entryData);

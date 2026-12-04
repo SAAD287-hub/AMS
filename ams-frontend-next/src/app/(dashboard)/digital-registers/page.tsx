@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { ThemedSelect } from "@/components/ThemedSelect";
 import { Topbar } from "@/components/Topbar";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { relTime, type StockRegisterRecord } from "@/lib/userUiShared";
 
 type StockRegister = StockRegisterRecord & {
@@ -57,10 +57,8 @@ export default function DigitalRegistersPage() {
     setIsLoading(true);
     setFetchError(null);
     try {
-      const registersData = await apiFetch<Page<StockRegister> | StockRegister[]>(
-        "/api/inventory/stock-registers/?page_size=500",
-      );
-      setRegisters(Array.isArray(registersData) ? registersData : registersData.results);
+      const registersData = await fetchAllPages<StockRegister>("/api/inventory/stock-registers/?page_size=500");
+      setRegisters(registersData);
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : "Failed to load digital registers");
     } finally {

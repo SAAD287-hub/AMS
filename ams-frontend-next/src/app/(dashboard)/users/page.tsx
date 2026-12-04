@@ -11,7 +11,7 @@ import { DropdownPortal } from "@/components/DropdownPortal";
 import { tierMeta, relTime, formatListSummary, type User } from "@/lib/userUiShared";
 import { useClientPagination } from "@/lib/listPagination";
 import { shouldLoadUserAssignmentSelectors } from "@/lib/userAssignmentSelectors";
-import { API_BASE, apiFetch, type Page } from "@/lib/api";
+import { API_BASE, apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { cachedApiFetch, invalidateApiCache } from "@/lib/apiCache";
 import { useAuth } from "@/contexts/AuthContext";
 import { ADMIN_PERMISSIONS } from "@/lib/adminPermissions";
@@ -405,10 +405,12 @@ export default function UsersPage() {
       if (bypassCache) {
         invalidateApiCache("/api/users/management/");
       }
-      const data = await cachedApiFetch<Page<User> | User[]>("/api/users/management/", {
+      // Whole list: the default page (100) used to hide every later user (audit H-12).
+      const data = await cachedApiFetch<User[]>("/api/users/management/?page_size=500", {
         ttlMs: 60_000,
+        fetcher: fetchAllPages<User>,
       });
-      setAllUsers(Array.isArray(data) ? data : data.results);
+      setAllUsers(data);
       return true;
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : "Failed to load users");

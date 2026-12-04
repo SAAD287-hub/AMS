@@ -14,7 +14,7 @@ import { useCopilotAction } from "@/hooks/useCopilotAction";
 import { useCopilotForm, type CopilotFormField } from "@/hooks/useCopilotForm";
 import { useCopilotListControls } from "@/hooks/useCopilotListControls";
 import { useCopilotReadable } from "@/hooks/useCopilotReadable";
-import { apiFetch, friendlyMessage, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, friendlyMessage, type Page } from "@/lib/api";
 import { ensureValueInOptions, normalizeCopilotSubmitError } from "@/lib/copilotFormRuntime";
 import {
   consumePendingOpen,
@@ -678,10 +678,9 @@ export function ItemModal({
     let cancelled = false;
     (async () => {
       try {
-        const resp = await apiFetch<Page<{ id: number; code: string; name: string; is_active: boolean }> | Array<{ id: number; code: string; name: string; is_active: boolean }>>(
+        const list = await fetchAllPages<{ id: number; code: string; name: string; is_active: boolean }>(
           "/api/inventory/accounting-units/?active_only=1&page_size=500",
         );
-        const list = Array.isArray(resp) ? resp : resp.results ?? [];
         if (!cancelled) setAccountingUnits(list);
       } catch {
         if (!cancelled) setAccountingUnits([]);
@@ -1377,7 +1376,7 @@ export function ItemListView() {
       const [scopeData, categoriesData] = await Promise.all([
         apiFetch<ItemScopeOptionsResponse>("/api/inventory/distribution/scope-options/"),
         canManageItems
-          ? apiFetch<Page<CategoryRecord> | CategoryRecord[]>("/api/inventory/categories/?page_size=500")
+          ? fetchAllPages<CategoryRecord>("/api/inventory/categories/?page_size=500")
           : Promise.resolve([] as CategoryRecord[]),
       ]);
       setScopeOptions(scopeData.options);
@@ -1390,7 +1389,7 @@ export function ItemListView() {
       }
 
       const scopeQuery = buildScopeQuery(effectiveScopeTokens);
-      const itemsData = await apiFetch<Page<ItemRecord> | ItemRecord[]>(`/api/inventory/items/?page_size=500${scopeQuery ? `&${scopeQuery}` : ""}`);
+      const itemsData = await fetchAllPages<ItemRecord>(`/api/inventory/items/?page_size=500${scopeQuery ? `&${scopeQuery}` : ""}`);
       setItems(normalizeList(itemsData));
       setCategories(normalizeList(categoriesData));
       return true;
@@ -2026,7 +2025,7 @@ export function ItemWorkspaceDetailView({ itemId }: { itemId: string }) {
     }
 
     try {
-      const categoriesData = await apiFetch<Page<CategoryRecord> | CategoryRecord[]>("/api/inventory/categories/?page_size=500");
+      const categoriesData = await fetchAllPages<CategoryRecord>("/api/inventory/categories/?page_size=500");
       setCategories(normalizeList(categoriesData));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to load item categories.");
@@ -4297,7 +4296,7 @@ function useItemRelatedList<T>(itemId: string, path: string, fallback: string, e
     try {
       const [itemData, listData] = await Promise.all([
         apiFetch<ItemRecord>(`/api/inventory/items/${itemId}/`),
-        apiFetch<Page<T> | T[]>(`${path}?item=${encodeURIComponent(itemId)}&page_size=500${extraQuery}`),
+        fetchAllPages<T>(`${path}?item=${encodeURIComponent(itemId)}&page_size=500${extraQuery}`),
       ]);
       setItem(itemData);
       setRecords(normalizeList(listData));

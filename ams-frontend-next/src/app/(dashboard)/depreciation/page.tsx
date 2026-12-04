@@ -7,7 +7,7 @@ import { ListPagination } from "@/components/ListPagination";
 import { ThemedSelect } from "@/components/ThemedSelect";
 import { Topbar } from "@/components/Topbar";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { useClientPagination } from "@/lib/listPagination";
 import { formatListSummary } from "@/lib/userUiShared";
 import { formatItemDate, formatItemLabel, formatQuantity, toNumber, type DepreciationSummary } from "@/lib/itemUi";
@@ -374,15 +374,15 @@ export default function DepreciationPage() {
     setError(null);
     try {
       const [assetData, runData, classData, rateData, categoryData, uncapitalizedData, adjustmentData] = await Promise.all([
-        apiFetch<Page<FixedAssetEntry> | FixedAssetEntry[]>("/api/inventory/depreciation/assets/?page_size=500"),
-        apiFetch<Page<DepreciationRun> | DepreciationRun[]>("/api/inventory/depreciation/runs/?page_size=200"),
-        apiFetch<Page<DepreciationAssetClass> | DepreciationAssetClass[]>("/api/inventory/depreciation/asset-classes/?page_size=500"),
-        apiFetch<Page<DepreciationRate> | DepreciationRate[]>("/api/inventory/depreciation/rates/?page_size=500"),
+        fetchAllPages<FixedAssetEntry>("/api/inventory/depreciation/assets/?page_size=500"),
+        fetchAllPages<DepreciationRun>("/api/inventory/depreciation/runs/?page_size=500"),
+        fetchAllPages<DepreciationAssetClass>("/api/inventory/depreciation/asset-classes/?page_size=500"),
+        fetchAllPages<DepreciationRate>("/api/inventory/depreciation/rates/?page_size=500"),
         canViewCategories
-          ? apiFetch<Page<InventoryCategory> | InventoryCategory[]>("/api/inventory/categories/?page_size=500").catch(() => [] as InventoryCategory[])
+          ? fetchAllPages<InventoryCategory>("/api/inventory/categories/?page_size=500").catch(() => [] as InventoryCategory[])
           : Promise.resolve([] as InventoryCategory[]),
         apiFetch<UncapitalizedAsset[]>("/api/inventory/depreciation/assets/uncapitalized/"),
-        apiFetch<Page<AssetValueAdjustment> | AssetValueAdjustment[]>("/api/inventory/depreciation/adjustments/?page_size=500"),
+        fetchAllPages<AssetValueAdjustment>("/api/inventory/depreciation/adjustments/?page_size=500"),
       ]);
       setAssets(normalizeList(assetData));
       setRuns(normalizeList(runData));

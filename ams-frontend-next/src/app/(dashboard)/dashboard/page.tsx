@@ -95,12 +95,45 @@ interface DepreciationAssetRecord {
   closing_value?: string | number | null;
 }
 
+/** One month of a module summary's `activity`; `month` is "YYYY-MM". */
+interface MonthCount {
+  month: string;
+  count: number;
+}
+
+/**
+ * `/stock-entries/summary/`, `/inspections/summary/`,
+ * `/maintenance/work-orders/summary/`: counts computed in SQL over the
+ * caller's whole scope. The lists below only feed the "recent" rows; counting
+ * them capped every number at the page size (audit H-12).
+ */
+interface StockEntrySummary {
+  total: number;
+  pending_acknowledgements: number;
+  activity: MonthCount[];
+}
+
+interface InspectionSummary {
+  total: number;
+  waiting: number;
+  activity: MonthCount[];
+}
+
+interface MaintenanceSummary {
+  total: number;
+  overdue: number;
+  activity: MonthCount[];
+}
+
 interface DashboardData {
   stock: StockSummary | null;
   stockEntries: StockEntryRecord[];
   inspections: InspectionRecord[];
   maintenance: MaintenanceWorkOrderRecord[];
   depreciationAssets: DepreciationAssetRecord[];
+  stockEntrySummary: StockEntrySummary | null;
+  inspectionSummary: InspectionSummary | null;
+  maintenanceSummary: MaintenanceSummary | null;
 }
 
 interface MetricCard {
@@ -161,6 +194,9 @@ const EMPTY_DATA: DashboardData = {
   inspections: [],
   maintenance: [],
   depreciationAssets: [],
+  stockEntrySummary: null,
+  inspectionSummary: null,
+  maintenanceSummary: null,
 };
 
 // Simple module-scope cache so navigating away and back to /dashboard
@@ -248,6 +284,23 @@ function recentMonths(reference = new Date(), count = 6) {
     const date = new Date(reference.getFullYear(), reference.getMonth() - (count - 1 - index), 1);
     return { key: monthKey(date), label: monthLabel(date) };
   });
+}
+
+function addSummaryMonths(months: Map<string, ActivityMonth>, rows: MonthCount[] | undefined, field: keyof Omit<ActivityMonth, "month">) {
+  rows?.forEach(({ month, count }) => {
+    const [year, monthNumber] = month.split("-").map(Number);
+    if (!year || !monthNumber) return;
+    const row = months.get(monthKey(new Date(year, monthNumber - 1, 1)));
+    if (row) row[field] += count;
+  });
+}
+
+function browserTimeZone() {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+  } catch {
+    return "";
+  }
 }
 
 function addMonthCount(months: Map<string, ActivityMonth>, value: string | null | undefined, field: keyof Omit<ActivityMonth, "month">) {
@@ -451,15 +504,38 @@ export default function DashboardPage() {
     let cancelled = false;
     async function load() {
       setIsLoading(true);
-      const [stock, stockEntries, inspections, maintenance, depreciationAssets] = await Promise.all([
+      const tz = browserTimeZone();
+      const tzQuery = tz ? `?tz=${encodeURIComponent(tz)}` : "";
+      const [
+        stock,
+        stockEntries,
+        inspections,
+        maintenance,
+        depreciationAssets,
+        stockEntrySummary,
+        inspectionSummary,
+        maintenanceSummary,
+      ] = await Promise.all([
         access.stock ? safeGet<StockSummary>("/api/inventory/distribution/summary/") : Promise.resolve(null),
-        access.stockEntries ? safeList<StockEntryRecord>("/api/inventory/stock-entries/?page_size=200") : Promise.resolve([]),
-        access.inspections ? safeList<InspectionRecord>("/api/inventory/inspections/?page_size=200") : Promise.resolve([]),
-        access.maintenance ? safeList<MaintenanceWorkOrderRecord>("/api/inventory/maintenance/work-orders/?page_size=200") : Promise.resolve([]),
+        access.stockEntries ? safeList<StockEntryRecord>("/api/inventory/stock-entries/?page_size=10") : Promise.resolve([]),
+        access.inspections ? safeList<InspectionRecord>("/api/inventory/inspections/?page_size=10") : Promise.resolve([]),
+        access.maintenance ? safeList<MaintenanceWorkOrderRecord>("/api/inventory/maintenance/work-orders/?page_size=10") : Promise.resolve([]),
         access.depreciation ? safeList<DepreciationAssetRecord>("/api/inventory/depreciation/assets/?page_size=200") : Promise.resolve([]),
+        access.stockEntries ? safeGet<StockEntrySummary>(`/api/inventory/stock-entries/summary/${tzQuery}`) : Promise.resolve(null),
+        access.inspections ? safeGet<InspectionSummary>(`/api/inventory/inspections/summary/${tzQuery}`) : Promise.resolve(null),
+        access.maintenance ? safeGet<MaintenanceSummary>(`/api/inventory/maintenance/work-orders/summary/${tzQuery}`) : Promise.resolve(null),
       ]);
       if (!cancelled) {
-        const nextData = { stock, stockEntries, inspections, maintenance, depreciationAssets };
+        const nextData = {
+          stock,
+          stockEntries,
+          inspections,
+          maintenance,
+          depreciationAssets,
+          stockEntrySummary,
+          inspectionSummary,
+          maintenanceSummary,
+        };
         dashboardCache = { data: nextData, at: Date.now(), accessKey };
         setData(nextData);
         setIsLoading(false);
@@ -478,14 +554,11 @@ export default function DashboardPage() {
     const allocated = n(data.stock?.allocated);
     const transit = n(data.stock?.in_transit);
     const lowStock = n(data.stock?.low_stock_records);
-    const pendingAcknowledgements = data.stockEntries.filter(entry => entry.status === "PENDING_ACK").length;
+    // Counted by the backend over the whole scope (see the summary types).
+    const pendingAcknowledgements = n(data.stockEntrySummary?.pending_acknowledgements);
     // Every stage between initiation and completion is waiting on someone.
-    const inspectionWaiting = data.inspections.filter(inspection => !["DRAFT", "COMPLETED", "REJECTED"].includes(String(inspection.stage ?? "").toUpperCase()) && !includesStatus(inspection.status, ["complete", "approved", "closed", "cancel", "reject"])).length;
-    const maintenanceOverdue = data.maintenance.filter(order => {
-      if (includesStatus(order.status, ["complete", "cancel", "closed"])) return false;
-      if (!order.due_date) return includesStatus(order.priority, ["high", "critical"]);
-      return new Date(order.due_date).getTime() < Date.now();
-    }).length;
+    const inspectionWaiting = n(data.inspectionSummary?.waiting);
+    const maintenanceOverdue = n(data.maintenanceSummary?.overdue);
 
     return {
       stockTotal,
@@ -513,13 +586,13 @@ export default function DashboardPage() {
       notifications: 0,
     } satisfies ActivityMonth]));
 
-    data.stockEntries.forEach(entry => addMonthCount(byKey, entry.created_at ?? entry.entry_date, "stock"));
-    data.inspections.forEach(inspection => addMonthCount(byKey, inspection.updated_at ?? inspection.created_at, "inspections"));
-    data.maintenance.forEach(order => addMonthCount(byKey, order.updated_at ?? order.created_at ?? order.due_date, "maintenance"));
+    addSummaryMonths(byKey, data.stockEntrySummary?.activity, "stock");
+    addSummaryMonths(byKey, data.inspectionSummary?.activity, "inspections");
+    addSummaryMonths(byKey, data.maintenanceSummary?.activity, "maintenance");
     feed.forEach(item => addMonthCount(byKey, item.created_at, "notifications"));
 
     return rows.map(row => byKey.get(row.key)).filter((row): row is ActivityMonth => Boolean(row));
-  }, [data.inspections, data.maintenance, data.stockEntries, feed]);
+  }, [data.inspectionSummary, data.maintenanceSummary, data.stockEntrySummary, feed]);
 
   const metrics: MetricCard[] = useMemo(() => {
     // Assets are listed on Items; without that module, the next page that

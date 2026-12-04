@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { DropdownPortal } from "@/components/DropdownPortal";
 
 export interface ThemedSelectOption {
@@ -18,6 +18,19 @@ function SelectIcon({ open }: { open: boolean }) {
   );
 }
 
+function firstEnabled(options: ThemedSelectOption[], from: number, step: 1 | -1): number {
+  for (let index = from; index >= 0 && index < options.length; index += step) {
+    if (!options[index].disabled) return index;
+  }
+  return -1;
+}
+
+/**
+ * Searchable select following the WAI-ARIA combobox pattern (audit H-13):
+ * the input is the combobox, the menu is a listbox and the highlighted option
+ * is announced through aria-activedescendant, so focus never has to leave the
+ * input. ArrowUp/ArrowDown/Home/End move, Enter picks, Escape and Tab close.
+ */
 export function ThemedSelect({
   value,
   options,
@@ -37,15 +50,25 @@ export function ThemedSelect({
 }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(-1);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const baseId = useId();
+  const listboxId = `${baseId}-listbox`;
+  const optionId = (index: number) => `${baseId}-option-${index}`;
   const selected = options.find(option => option.value === value) ?? null;
   const normalizedQuery = query.trim().toLowerCase();
   const filteredOptions = useMemo(() => {
     if (!normalizedQuery) return options;
     return options.filter(option => `${option.label} ${option.meta ?? ""}`.toLowerCase().includes(normalizedQuery));
   }, [normalizedQuery, options]);
+
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    setActiveIndex(-1);
+  };
 
   const focusInput = () => requestAnimationFrame(() => inputRef.current?.focus());
   const openMenu = () => {
@@ -54,10 +77,31 @@ export function ThemedSelect({
     focusInput();
   };
 
+  const choose = (option: ThemedSelectOption | undefined) => {
+    if (!option || option.disabled) return;
+    onChange(option.value);
+    close();
+  };
+
   useEffect(() => {
     setQuery("");
     setOpen(false);
+    setActiveIndex(-1);
   }, [value]);
+
+  // Whenever the visible list changes, start on the current value if it is
+  // shown, otherwise on the first option that can be picked.
+  useEffect(() => {
+    if (!open) return;
+    const currentIndex = filteredOptions.findIndex(option => option.value === value && !option.disabled);
+    setActiveIndex(currentIndex >= 0 ? currentIndex : firstEnabled(filteredOptions, 0, 1));
+  }, [open, filteredOptions, value]);
+
+  useEffect(() => {
+    if (!open || activeIndex < 0) return;
+    const element = document.getElementById(optionId(activeIndex));
+    element?.scrollIntoView?.({ block: "nearest" });
+  }, [open, activeIndex, baseId]);
 
   useEffect(() => {
     if (!open) return;
@@ -65,22 +109,70 @@ export function ThemedSelect({
       const target = event.target;
       if (!(target instanceof Node)) return;
       if (rootRef.current?.contains(target) || menuRef.current?.contains(target)) return;
-      setOpen(false);
-      setQuery("");
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        setOpen(false);
-        setQuery("");
-      }
+      close();
     };
     document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
+    return () => document.removeEventListener("pointerdown", onPointerDown);
   }, [open]);
+
+  const move = (step: 1 | -1) => {
+    if (!filteredOptions.length) return;
+    const start = activeIndex < 0 ? (step === 1 ? 0 : filteredOptions.length - 1) : activeIndex + step;
+    const next = firstEnabled(filteredOptions, start, step);
+    if (next >= 0) setActiveIndex(next);
+  };
+
+  const onInputKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (disabled) return;
+    switch (event.key) {
+      case "ArrowDown":
+        event.preventDefault();
+        if (!open) {
+          setOpen(true);
+        } else {
+          move(1);
+        }
+        break;
+      case "ArrowUp":
+        event.preventDefault();
+        if (!open) {
+          setOpen(true);
+        } else {
+          move(-1);
+        }
+        break;
+      case "Home":
+        if (!open) return;
+        event.preventDefault();
+        setActiveIndex(firstEnabled(filteredOptions, 0, 1));
+        break;
+      case "End":
+        if (!open) return;
+        event.preventDefault();
+        setActiveIndex(firstEnabled(filteredOptions, filteredOptions.length - 1, -1));
+        break;
+      case "Enter":
+        if (!open) return;
+        // Keep Enter from submitting the surrounding form while choosing.
+        event.preventDefault();
+        choose(filteredOptions[activeIndex]);
+        break;
+      case "Escape":
+        if (!open) return;
+        // Close only the menu, not a dialog that also listens for Escape.
+        event.preventDefault();
+        event.stopPropagation();
+        close();
+        break;
+      case "Tab":
+        if (open) close();
+        break;
+      default:
+        break;
+    }
+  };
+
+  const activeOptionId = open && activeIndex >= 0 && activeIndex < filteredOptions.length ? optionId(activeIndex) : undefined;
 
   return (
     <div
@@ -92,14 +184,20 @@ export function ThemedSelect({
           !(nextTarget instanceof Node) ||
           (!event.currentTarget.contains(nextTarget) && !menuRef.current?.contains(nextTarget))
         ) {
-          setOpen(false);
-          setQuery("");
+          close();
         }
       }}
     >
-      <div className="assignment-trigger" onClick={openMenu} aria-expanded={open} aria-label={ariaLabel}>
+      <div className="assignment-trigger" onClick={openMenu}>
         <input
           ref={inputRef}
+          role="combobox"
+          aria-label={ariaLabel}
+          aria-expanded={open && !disabled}
+          aria-controls={open && !disabled ? listboxId : undefined}
+          aria-autocomplete="list"
+          aria-activedescendant={activeOptionId}
+          autoComplete="off"
           value={open ? query : selected?.label ?? ""}
           placeholder={open ? "Search options..." : placeholder}
           disabled={disabled}
@@ -111,14 +209,20 @@ export function ThemedSelect({
             if (!open) setOpen(true);
             setQuery(event.target.value);
           }}
+          onKeyDown={onInputKeyDown}
         />
         <button
           type="button"
           className="assignment-trigger-toggle"
+          tabIndex={-1}
           onClick={event => {
             event.stopPropagation();
             if (disabled) return;
-            setOpen(prev => !prev);
+            if (open) {
+              close();
+            } else {
+              setOpen(true);
+            }
             focusInput();
           }}
           disabled={disabled}
@@ -131,25 +235,32 @@ export function ThemedSelect({
       {open && !disabled ? (
         <DropdownPortal anchorRef={rootRef} className="assignment-menu">
         <div ref={menuRef}>
-          <div className="assignment-list" style={{ maxHeight: 220 }}>
-            {filteredOptions.length > 0 ? filteredOptions.map(option => (
-              <button
+          <div className="assignment-list" style={{ maxHeight: 220 }} role="listbox" id={listboxId} aria-label={ariaLabel}>
+            {filteredOptions.length > 0 ? filteredOptions.map((option, index) => (
+              <div
                 key={option.value}
-                type="button"
-                className={"assignment-row" + (option.value === value ? " selected" : "") + (option.disabled ? " locked" : "")}
-                disabled={option.disabled}
-                onClick={() => {
-                  if (option.disabled) return;
-                  onChange(option.value);
-                  setQuery("");
-                  setOpen(false);
+                id={optionId(index)}
+                role="option"
+                aria-selected={option.value === value}
+                aria-disabled={option.disabled || undefined}
+                className={
+                  "assignment-row"
+                  + (option.value === value ? " selected" : "")
+                  + (index === activeIndex ? " active" : "")
+                  + (option.disabled ? " locked" : "")
+                }
+                // Keep focus in the input so the combobox stays the focus owner.
+                onMouseDown={event => event.preventDefault()}
+                onMouseEnter={() => {
+                  if (!option.disabled) setActiveIndex(index);
                 }}
+                onClick={() => choose(option)}
               >
                 <span className="assignment-name">{option.label}</span>
                 {option.meta ? <span className="assignment-code mono">{option.meta}</span> : null}
-              </button>
+              </div>
             )) : (
-              <div className="scope-empty">No matching options</div>
+              <div className="scope-empty" role="presentation">No matching options</div>
             )}
           </div>
         </div>

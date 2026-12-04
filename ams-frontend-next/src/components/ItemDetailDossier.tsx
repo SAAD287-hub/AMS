@@ -21,7 +21,7 @@ import { MultiSelectFilter } from "@/components/MultiSelectFilter";
 import type { CategoryRecord } from "@/components/CategoryModal";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
 import { useCopilotReadable } from "@/hooks/useCopilotReadable";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { buildCopilotDetailContext } from "@/lib/copilotPageContext";
 import {
   buildItemsWorkspaceHref,
@@ -141,7 +141,7 @@ export function ItemDetailDossierView({ itemId }: { itemId: string }) {
       return;
     }
     try {
-      const data = await apiFetch<Page<CategoryRecord> | CategoryRecord[]>("/api/inventory/categories/?page_size=500");
+      const data = await fetchAllPages<CategoryRecord>("/api/inventory/categories/?page_size=500");
       setCategories(normalizeList(data));
     } catch (err) {
       setActionError(err instanceof Error ? err.message : "Failed to load item categories.");

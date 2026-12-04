@@ -16,7 +16,7 @@ import { Topbar } from "@/components/Topbar";
 import { MultiSelectFilter } from "@/components/MultiSelectFilter";
 import { Button } from "@/components/ui/button";
 import { useCan, useCapabilities } from "@/contexts/CapabilitiesContext";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import {
   canShowInstances,
   formatItemDate,
@@ -529,7 +529,7 @@ export function ItemDistributionPanel({
 
     setInstancesLoading(true);
     setInstanceError(null);
-    apiFetch<Page<ItemDistributionInstance> | ItemDistributionInstance[]>(
+    fetchAllPages<ItemDistributionInstance>(
       `/api/inventory/item-instances/?item=${encodeURIComponent(itemId)}&page_size=500${scopeSuffix}`,
     )
       .then(data => {

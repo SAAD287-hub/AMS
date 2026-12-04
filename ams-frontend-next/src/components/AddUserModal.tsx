@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
-import { API_BASE, apiFetch, friendlyMessage, type Page } from "@/lib/api";
+import { API_BASE, apiFetch, fetchAllPages, friendlyMessage, type Page } from "@/lib/api";
 import { type Location, type User } from "@/lib/userUiShared";
 import { useAuth } from "@/contexts/AuthContext";
 import { Button } from "@/components/ui/button";
@@ -644,10 +644,9 @@ export function AddUserModal({
 
     if (canAssignRoles) {
       setGroupsLoading(true);
-      apiFetch<ApiGroup[] | Page<ApiGroup>>("/api/users/groups/")
-        .then(groupData => {
+      fetchAllPages<ApiGroup>("/api/users/groups/?page_size=500")
+        .then(groupList => {
           if (cancelled) return;
-          const groupList = Array.isArray(groupData) ? groupData : groupData.results;
           setGroups(groupList);
         })
         .catch(err => {
@@ -664,10 +663,10 @@ export function AddUserModal({
 
     if (canAssignLocations) {
       setLocationsLoading(true);
-      apiFetch<ApiLocation[] | Page<ApiLocation>>("/api/inventory/locations/assignable/")
+      fetchAllPages<ApiLocation>("/api/inventory/locations/assignable/?page_size=500")
         .then(locData => {
           if (cancelled) return;
-          const locList = (Array.isArray(locData) ? locData : locData.results)
+          const locList = locData
             .filter(l => l.is_active)
             .map(mapLocation);
           setLocations(locList);

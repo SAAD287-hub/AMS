@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import { useRouter } from "next/navigation";
 import { Topbar } from "@/components/Topbar";
 import { ThemedSelect, type ThemedSelectOption } from "@/components/ThemedSelect";
-import { ApiError, apiFetch, type Page } from "@/lib/api";
+import { ApiError, apiFetch, fetchAllPages } from "@/lib/api";
 import { formatStockEntryKind, type EntryType } from "@/lib/stockEntryLabels";
 import { useAuth } from "@/contexts/AuthContext";
 import { ADMIN_PERMISSIONS } from "@/lib/adminPermissions";
@@ -30,7 +30,6 @@ type ReportId =
   | "asset-adjustments"
   | "university-snapshot";
 
-type ApiList<T> = Page<T> | T[];
 type ReportLoaderFilters = InventoryReportFilters | PendingAcknowledgementFilters | AssetCustodyFilters | MovementLedgerFilters | CorrectionFilters | ProcurementTraceFilters;
 
 interface SummaryMetric {
@@ -371,13 +370,12 @@ interface AssetAdjustment {
   created_at?: string | null;
 }
 
-function normalizeList<T>(data: ApiList<T>) {
-  return Array.isArray(data) ? data : data.results;
-}
-
+// Reports filter, total and export in the browser, so they need every row in
+// scope. Reading one 200-row page made totals and CSV/PDF exports stop at
+// 200 rows with no warning (audit H-12).
 async function fetchList<T>(path: string) {
   const separator = path.includes("?") ? "&" : "?";
-  return normalizeList(await apiFetch<ApiList<T>>(`${path}${separator}page_size=200`));
+  return fetchAllPages<T>(`${path}${separator}page_size=500`);
 }
 
 function n(value: number | string | null | undefined) {

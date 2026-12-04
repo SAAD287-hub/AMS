@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import type { CategoryRecord } from "@/components/CategoryModal";
 import { ItemModal } from "@/components/ItemModuleViews";
 import { ThemedSelect } from "@/components/ThemedSelect";
@@ -544,7 +544,7 @@ export function Stage2Form({ data, onChange, readOnly, errors }: StageFormProps)
     let ignored = false;
     setLoading(true);
     Promise.all([
-      apiFetch<Page<InspectionStockRegisterOption> | InspectionStockRegisterOption[]>("/api/inventory/stock-registers/?page_size=500").then(normalizeApiList),
+      fetchAllPages<InspectionStockRegisterOption>("/api/inventory/stock-registers/?page_size=500").then(normalizeApiList),
       data.department
         ? apiFetch<InspectionLocationDetail>(`/api/inventory/locations/${data.department}/`).catch(() => null)
         : Promise.resolve(null),
@@ -674,9 +674,9 @@ export function Stage3Form({ data, onChange, readOnly, errors }: StageFormProps)
     let ignored = false;
     setLoading(true);
     Promise.all([
-      apiFetch<Page<InspectionItemOption> | InspectionItemOption[]>("/api/inventory/items/?page_size=500").then(normalizeApiList),
-      apiFetch<Page<InspectionStockRegisterOption> | InspectionStockRegisterOption[]>("/api/inventory/stock-registers/?page_size=500").then(normalizeApiList),
-      apiFetch<Page<CategoryRecord> | CategoryRecord[]>("/api/inventory/categories/?page_size=500").then(normalizeApiList),
+      fetchAllPages<InspectionItemOption>("/api/inventory/items/?page_size=500").then(normalizeApiList),
+      fetchAllPages<InspectionStockRegisterOption>("/api/inventory/stock-registers/?page_size=500").then(normalizeApiList),
+      fetchAllPages<CategoryRecord>("/api/inventory/categories/?page_size=500").then(normalizeApiList),
       data.department
         ? apiFetch<InspectionLocationDetail>(`/api/inventory/locations/${data.department}/`).catch(() => null)
         : Promise.resolve(null),
@@ -1074,7 +1074,7 @@ export function Stage4Form({ data, onChange, readOnly, errors }: StageFormProps)
       };
     }
 
-    apiFetch<Page<DepreciationAssetClassOption> | DepreciationAssetClassOption[]>("/api/inventory/depreciation/asset-classes/?page_size=500")
+    fetchAllPages<DepreciationAssetClassOption>("/api/inventory/depreciation/asset-classes/?page_size=500")
       .then(data => {
         if (!active) return;
         setAssetClasses(normalizeApiList(data).filter(assetClass => assetClass.code && assetClass.name));

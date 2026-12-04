@@ -4989,6 +4989,13 @@ html[data-theme="dark"] .sb-group-label { color: var(--muted); }
   background: color-mix(in oklch, var(--surface-2) 78%, var(--surface) 22%);
 }
 
+/* Keyboard highlight in ThemedSelect (aria-activedescendant). */
+.assignment-row.active {
+  background: var(--surface-2);
+  outline: 2px solid var(--border-strong);
+  outline-offset: -2px;
+}
+
 .assignment-row.locked {
   cursor: not-allowed;
   opacity: 0.72;

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Topbar } from "@/components/Topbar";
 import { ListPagination } from "@/components/ListPagination";
-import { apiFetch, type Page } from "@/lib/api";
+import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { cachedApiFetch, invalidateApiCache } from "@/lib/apiCache";
 import { useClientPagination } from "@/lib/listPagination";
 import {
@@ -740,10 +740,12 @@ export default function RolesPage() {
       if (bypassCache) {
         invalidateApiCache("/api/users/groups/");
       }
-      const data = await cachedApiFetch<Page<Role> | Role[]>("/api/users/groups/", {
+      // Whole list: the default page (100) used to hide every later role (audit H-12).
+      const data = await cachedApiFetch<Role[]>("/api/users/groups/?page_size=500", {
         ttlMs: 60_000,
+        fetcher: fetchAllPages<Role>,
       });
-      setRoles(Array.isArray(data) ? data : data.results);
+      setRoles(data);
       return true;
     } catch (err) {
       setFetchError(err instanceof Error ? err.message : "Failed to load roles");
