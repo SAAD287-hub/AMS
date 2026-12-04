@@ -1,11 +1,28 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
 import Image from "next/image";
 import { useCapabilities, type CapabilityLevel } from "@/contexts/CapabilitiesContext";
 import { useNotifications } from "@/contexts/NotificationsContext";
+import { topLoader } from "@/components/TopLoader";
+
+/**
+ * Immediate feedback for a clicked section while it loads: the row takes the
+ * active look (via CSS :has), a small spinner shows, and the top progress bar
+ * runs. Without it a slow first load (dev compile, busy backend) looked like
+ * the click had been ignored.
+ */
+function NavPending() {
+  const { pending } = useLinkStatus();
+  useEffect(() => {
+    if (!pending) return;
+    topLoader.start();
+    return () => topLoader.done();
+  }, [pending]);
+  return <span className={"sb-pending" + (pending ? " is-pending" : "")} aria-hidden="true" />;
+}
 
 type NavItem = {
   key: string;
@@ -38,10 +55,11 @@ const LockIcon = ({ size = 12 }: { size?: number }) => (
   </svg>
 );
 
+// Double chevron pointing left; CSS mirrors it when the rail is collapsed.
 const SidebarToggleIcon = ({ size = 16 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <rect x="4" y="5" width="16" height="14" rx="2" />
-    <path d="M10 5v14" />
+    <path d="M11 17l-5-5 5-5" />
+    <path d="M18 17l-5-5 5-5" />
   </svg>
 );
 
@@ -179,8 +197,16 @@ export function AppSidebar() {
             <div className="sb-brand-sub">Asset Management</div>
           </div>
         )}
-        <button type="button" className="sb-brand-toggle" onClick={() => setCollapsed(!collapsed)} title={collapsed ? "Expand sidebar" : "Collapse sidebar"} aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
-          <SidebarToggleIcon size={18} />
+        <button
+          type="button"
+          className="sb-brand-toggle"
+          onClick={() => setCollapsed(!collapsed)}
+          title={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}
+          aria-expanded={!collapsed}
+          aria-controls="app-sidebar"
+        >
+          <SidebarToggleIcon size={16} />
         </button>
       </div>
 
@@ -257,6 +283,7 @@ export function AppSidebar() {
                       <span className="sr-only"> alert{alertCount === 1 ? "" : "s"}</span>
                     </span>
                   ) : null}
+                  <NavPending />
                 </Link>
               );
             })}
@@ -264,10 +291,13 @@ export function AppSidebar() {
         ))}
       </nav>
 
-      {/* Footer */}
+      {/* Footer: version */}
       {!collapsed && (
         <div className="sb-footer">
-          <div className="sb-ver"><span className="mono" style={{ fontSize: 10 }}>v4.1.0</span></div>
+          <div className="sb-ver">
+            <span className="sb-ver-dot" aria-hidden="true" />
+            AMS v4.1.0
+          </div>
         </div>
       )}
       </aside>

@@ -1018,22 +1018,20 @@ kbd {
    NEDUET AMS · Sidebar + Topbar styles
    ============================================================ */
 
-/* Sidebar — "icon tiles". Every icon sits in a rounded tonal tile and the
-   tiles form the scan line; the active item is a filled primary tile on a
-   tinted row. Collapsed mode is a quiet column of glyphs where only the
-   hovered and active items get a tile, and the alert count is a chip on the
-   tile's corner (it used to sit on top of the glyph). Tiles are tinted with
-   color-mix(--ink, transparent), which darkens in light and lightens in dark
-   from one rule. */
+/* Sidebar. A recessed rail, a step darker than the cards so the content
+   reads as the foreground. Plain glyphs (no tile behind every icon); the
+   active page gets a tinted row, a primary glyph and a short accent bar on
+   the rail's edge. Group names are quiet sans labels, alert counts small
+   tinted pills. */
 .sidebar {
-  --sb-tile: 28px;
-  --sb-tile-bg: color-mix(in oklch, var(--ink) 6%, transparent);
-  --sb-tile-bg-hover: color-mix(in oklch, var(--ink) 11%, transparent);
-  --sb-row-hover: color-mix(in oklch, var(--ink) 4%, transparent);
+  --sb-bg: color-mix(in oklch, var(--card) 55%, var(--surface));
+  --sb-hover: color-mix(in oklch, var(--ink) 5%, transparent);
+  --sb-active-bg: color-mix(in oklch, var(--primary) 12%, transparent);
+  --sb-pad: 10px;
 
   flex-shrink: 0;
   width: 248px;
-  background: var(--card);
+  background: var(--sb-bg);
   border-right: 1px solid var(--hairline);
   display: flex;
   flex-direction: column;
@@ -1050,111 +1048,75 @@ kbd {
 .sb-brand {
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   height: 56px;
   min-height: 56px;
-  padding: 0 12px 0 16px;
+  padding: 0 10px 0 16px;
   border-bottom: 1px solid var(--hairline);
 }
+/* Collapsed: the seal with the expand control under it. */
 .sidebar.collapsed .sb-brand {
-  height: auto;
-  padding: 14px 10px 12px;
-  justify-content: center;
   flex-direction: column;
-  gap: 10px;
+  justify-content: center;
+  gap: 8px;
+  height: auto;
+  padding: 12px 0 10px;
 }
 .sb-brand-mark {
-  width: 34px; height: 34px;
-  border-radius: 10px;
+  width: 32px; height: 32px;
+  border-radius: 9px;
   background: var(--card);
   border: 1px solid var(--hairline);
-  box-shadow: 0 1px 2px color-mix(in oklch, var(--ink) 8%, transparent);
+  box-shadow: 0 1px 2px color-mix(in oklch, var(--ink) 10%, transparent);
   display: flex; align-items: center; justify-content: center;
   overflow: hidden;
   flex-shrink: 0;
 }
 /* The seal is drawn for a light ground; a soft light plate keeps it from
-   sinking into the dark card without becoming the brightest thing here. */
+   sinking into the dark rail without becoming the brightest thing here. */
 html[data-theme="dark"] .sb-brand-mark {
-  background: color-mix(in oklch, var(--ink) 88%, transparent);
-  border-color: color-mix(in oklch, var(--ink) 24%, transparent);
+  background: color-mix(in oklch, var(--ink) 90%, transparent);
+  border-color: transparent;
   box-shadow: none;
 }
 .sb-brand-mark img { width: 100%; height: 100%; object-fit: contain; padding: 3px; }
 .sb-brand-copy { min-width: 0; flex: 1; }
 .sb-brand-title,
 .sb-brand-sub { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.sb-brand-title { font-size: 13.5px; font-weight: 650; letter-spacing: -0.015em; color: var(--ink); line-height: 1.15; }
-.sb-brand-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
-.sb-brand-toggle {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--muted);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-  transition: color var(--t-fast), background var(--t-fast);
-}
-.sb-brand-toggle:hover {
-  color: var(--ink);
-  background: var(--sb-tile-bg);
-}
-.sb-brand-toggle:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 1px;
-}
-.sidebar.collapsed .sb-brand-toggle {
-  width: 36px;
-  height: 32px;
-}
+.sb-brand-title { font-size: 14px; font-weight: 700; letter-spacing: -0.02em; color: var(--ink); line-height: 1.15; }
+.sb-brand-sub { font-size: 11px; font-weight: 500; color: var(--muted); margin-top: 2px; letter-spacing: 0.005em; }
 
 /* ---------- Nav + groups ---------- */
 .sb-nav {
   flex: 1;
-  padding: 6px 10px 10px 10px;
+  padding: 6px var(--sb-pad) 12px;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklch, var(--muted-2) 45%, transparent) transparent;
 }
-.sb-group { margin-bottom: 4px; }
+.sb-group + .sb-group { margin-top: 6px; }
 .sb-group-label {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  font-family: var(--font-mono);
-  font-size: 10px;
+  padding: 14px 10px 6px;
+  font-size: 11px;
   font-weight: 600;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
-  letter-spacing: 0.11em;
-  color: var(--muted);
-  padding: 14px 6px 6px 6px;
+  color: var(--muted-2);
 }
-/* A hairline that fades out after each group name. */
-.sb-group-label::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: linear-gradient(to right, var(--hairline), transparent);
-}
-html[data-theme="dark"] .sb-group-label::after {
-  background: linear-gradient(to right, color-mix(in oklch, var(--border-strong) 55%, transparent), transparent);
-}
+html[data-theme="dark"] .sb-group-label { color: var(--muted); }
 
 /* ---------- Items ---------- */
 .sb-item {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 11px;
+  gap: 10px;
   width: 100%;
-  min-height: 36px;
-  padding: 4px 8px 4px 6px;
-  margin-bottom: 2px;
+  height: 34px;
+  padding: 0 10px;
+  margin-bottom: 1px;
   border: 0;
-  border-radius: 10px;
+  border-radius: 8px;
   background: transparent;
   color: var(--ink-2);
   font-family: inherit;
@@ -1169,29 +1131,26 @@ html[data-theme="dark"] .sb-group-label::after {
 .sb-item:hover,
 .sb-item:focus,
 .sb-item:active { text-decoration: none; }
-.sb-item:hover { background: var(--sb-row-hover); color: var(--ink); }
-/* Outline, not box-shadow, so it never competes with the active row's inset ring. */
+.sb-item:hover { background: var(--sb-hover); color: var(--ink); }
 .sb-item:focus-visible {
   outline: 2px solid var(--primary);
-  outline-offset: 1px;
+  outline-offset: -2px;
 }
 
-/* The filled tile carries the active state; the old edge rail is retired. */
+/* Kept for markup compatibility; the accent bar is drawn by ::before. */
 .sb-rail { display: none; }
 
 .sb-icon {
   position: relative;
   display: flex; align-items: center; justify-content: center;
-  width: var(--sb-tile);
-  height: var(--sb-tile);
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
-  border-radius: 8px;
-  background: var(--sb-tile-bg);
   color: var(--muted);
-  transition: background var(--t-fast), color var(--t-fast);
+  transition: color var(--t-fast);
 }
-.sb-icon svg { width: 16px; height: 16px; stroke-width: 1.75; }
-.sb-item:hover .sb-icon { background: var(--sb-tile-bg-hover); color: var(--ink); }
+.sb-icon svg { width: 17px; height: 17px; stroke-width: 1.7; }
+.sb-item:hover .sb-icon { color: var(--ink-2); }
 
 .sb-label {
   min-width: 0;
@@ -1200,23 +1159,27 @@ html[data-theme="dark"] .sb-group-label::after {
   text-overflow: ellipsis;
 }
 
-/* Active */
+/* Active: tinted row, primary glyph, accent bar on the rail edge. */
 .sb-item.active {
-  background: var(--primary-weak);
+  background: var(--sb-active-bg);
   color: var(--ink);
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px var(--primary-weak-border);
 }
-.sb-item.active:hover { background: var(--primary-weak); }
-.sb-item.active .sb-icon,
-.sb-item.active:hover .sb-icon {
-  background: var(--primary);
-  color: var(--primary-ink);
-}
+.sb-item.active:hover { background: var(--sb-active-bg); }
+.sb-item.active .sb-icon { color: var(--primary); }
 .sb-item.active .sb-icon svg { stroke-width: 2; }
+.sb-item.active::before {
+  content: "";
+  position: absolute;
+  left: calc(-1 * var(--sb-pad));
+  top: 8px;
+  bottom: 8px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--primary);
+}
 
-/* Locked: legible but clearly unavailable — no tile, dimmed glyph, lock icon.
-   (The old opacity: 0.55 on the whole row pushed the label under 4.5:1.) */
+/* Locked: legible but clearly unavailable: dimmed glyph and a lock. */
 .sb-item.locked {
   color: var(--muted);
   font-weight: 450;
@@ -1224,87 +1187,61 @@ html[data-theme="dark"] .sb-group-label::after {
 }
 .sb-item.locked:hover { background: transparent; color: var(--muted); }
 .sb-item.locked .sb-icon,
-.sb-item.locked:hover .sb-icon {
-  background: transparent;
-  color: var(--muted-2);
-}
-.sb-item.locked .sb-icon svg { opacity: 0.6; }
+.sb-item.locked:hover .sb-icon { color: var(--muted-2); }
+.sb-item.locked .sb-icon svg { opacity: 0.65; }
 .sb-item.locked .sb-label { flex: 1; }
 .sb-lock {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--muted);
+  color: var(--muted-2);
   margin-left: auto;
-  padding-right: 2px;
   flex-shrink: 0;
 }
 
 /* Alert count (expanded) */
 .sb-badge {
   margin-left: auto;
-  min-width: 22px;
-  height: 20px;
-  padding: 0 7px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 6px;
   border-radius: 999px;
-  background: color-mix(in oklch, var(--danger) 14%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--danger) 26%, transparent);
+  background: color-mix(in oklch, var(--danger) 13%, transparent);
   color: var(--danger);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  font-size: 11px;
-  font-weight: 700;
+  font-size: 10.5px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   line-height: 1;
 }
-/* On the blue active row a translucent red turns muddy; give it its own ground. */
-.sb-item.active .sb-badge {
-  background: color-mix(in oklch, var(--danger) 22%, var(--card));
-}
 
 /* ---------- Collapsed: a quiet column of glyphs ---------- */
-.sidebar.collapsed .sb-nav { padding: 8px 10px 10px; }
-.sidebar.collapsed .sb-group { margin-bottom: 0; }
+.sidebar.collapsed .sb-nav { padding: 10px var(--sb-pad) 12px; }
 .sidebar.collapsed .sb-group + .sb-group {
   margin-top: 8px;
-  padding-top: 10px;
+  padding-top: 8px;
   border-top: 1px solid var(--hairline);
 }
 .sidebar.collapsed .sb-item {
   justify-content: center;
-  min-height: 40px;
-  padding: 3px 0;
-  margin-bottom: 0;
-  background: transparent;
-  box-shadow: none;
+  height: 40px;
+  padding: 0;
+  margin-bottom: 2px;
 }
-.sidebar.collapsed .sb-item:focus-visible { outline: none; }
-.sidebar.collapsed .sb-item:focus-visible .sb-icon {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
-}
-.sidebar.collapsed .sb-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  background: transparent;
-}
-.sidebar.collapsed .sb-icon svg { width: 18px; height: 18px; }
-.sidebar.collapsed .sb-item:hover .sb-icon { background: var(--sb-tile-bg-hover); }
-.sidebar.collapsed .sb-item.active .sb-icon { background: var(--primary); color: var(--primary-ink); }
-.sidebar.collapsed .sb-item.locked .sb-icon,
-.sidebar.collapsed .sb-item.locked:hover .sb-icon { background: transparent; }
+.sidebar.collapsed .sb-icon svg { width: 19px; height: 19px; }
+.sidebar.collapsed .sb-item.active::before { top: 10px; bottom: 10px; }
 
-/* Corner chip on the tile, clear of the glyph. Anchored by its LEFT edge
-   so a wider count ("99+") grows outward into the rail, never over the icon. */
+/* Corner chip on the glyph. Anchored by its LEFT edge so a wider count
+   ("99+") grows outward, never over the icon. */
 .sb-icon-badge {
   position: absolute;
-  top: -5px;
-  left: calc(100% - 11px);
-  min-width: 17px;
-  height: 16px;
+  top: -7px;
+  left: calc(100% - 6px);
+  min-width: 16px;
+  height: 15px;
   padding: 0 4px;
   border-radius: 999px;
   background: var(--danger);
@@ -1316,30 +1253,129 @@ html[data-theme="dark"] .sb-group-label::after {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
   line-height: 1;
-  box-shadow: 0 0 0 2px var(--card);
+  box-shadow: 0 0 0 2px var(--sb-bg);
 }
 
-/* ---------- Footer ---------- */
+/* ---------- Footer: version ---------- */
 .sb-footer {
+  display: flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 16px;
   border-top: 1px solid var(--hairline);
-  padding: 12px 16px;
 }
 .sb-ver {
-  display: flex; align-items: center; gap: 6px;
-  color: var(--muted);
-}
-.sb-ver .mono {
   display: inline-flex;
   align-items: center;
-  height: 20px;
-  padding: 0 8px;
+  gap: 6px;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.sb-ver-dot {
+  width: 6px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--sb-tile-bg);
-  letter-spacing: 0.04em;
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--success) 18%, transparent);
+}
+.sb-brand-toggle {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition: color var(--t-fast), background var(--t-fast), border-color var(--t-fast);
+}
+.sb-brand-toggle:hover {
+  color: var(--ink);
+  background: var(--sb-hover);
+  border-color: var(--hairline);
+}
+.sb-brand-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.sb-brand-toggle svg { transition: transform var(--t); }
+.sidebar.collapsed .sb-brand-toggle svg { transform: scaleX(-1); }
+
+/* ---------- Pending navigation ---------- */
+/* A clicked section takes the active look at once and shows a small
+   spinner until it has loaded. The spinner is absolutely placed so nothing
+   in the row shifts, and it fades in after 120ms so fast loads never flash. */
+.sb-pending {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-top: -6px;
+  border-radius: 999px;
+  border: 1.75px solid color-mix(in oklch, var(--primary) 25%, transparent);
+  border-top-color: var(--primary);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.sb-pending.is-pending {
+  visibility: visible;
+  animation: sb-pending-in 160ms ease 120ms forwards, sb-spin 700ms linear infinite;
+}
+.sb-item:has(.sb-pending.is-pending) {
+  background: var(--sb-active-bg);
+  color: var(--ink);
+}
+.sb-item:has(.sb-pending.is-pending) .sb-icon { color: var(--primary); }
+.sb-item:has(.sb-pending.is-pending) .sb-badge { visibility: hidden; }
+.sidebar.collapsed .sb-pending { display: none; }
+@keyframes sb-pending-in { to { opacity: 1; } }
+@keyframes sb-spin { to { transform: rotate(360deg); } }
+
+/* ---------- Section loading skeleton (app/(dashboard)/loading.tsx) ---------- */
+.route-loading-topbar {
+  height: 56px;
+  border-bottom: 1px solid var(--hairline);
+  background: color-mix(in oklch, var(--card) 92%, transparent);
+}
+.route-loading-title,
+.route-loading-bar,
+.route-loading-card,
+.route-loading-row {
+  border-radius: var(--radius-md);
+  background: color-mix(in oklch, var(--ink) 6%, transparent);
+}
+.route-loading-title { width: 260px; height: 28px; margin-bottom: 22px; }
+.route-loading-bar { height: 58px; margin-bottom: 16px; }
+.route-loading-card {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  background: var(--card);
+  border: 1px solid var(--hairline);
+}
+.route-loading-row { height: 34px; }
+.route-loading-title,
+.route-loading-bar,
+.route-loading-row {
+  animation: route-loading-pulse 1.3s ease-in-out infinite;
+}
+@keyframes route-loading-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar, .sb-item, .sb-icon, .sb-brand-toggle { transition: none; }
+  .sidebar, .sb-item, .sb-icon, .sb-brand-toggle, .sb-brand-toggle svg { transition: none; }
+  .sb-pending.is-pending { animation: sb-pending-in 160ms ease 120ms forwards; }
+  .route-loading-title, .route-loading-bar, .route-loading-row { animation: none; }
 }
 
 /* ---------- Topbar ---------- */
