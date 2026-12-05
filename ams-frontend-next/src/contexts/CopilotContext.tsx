@@ -61,10 +61,14 @@ import {
   type HitlRejectionReason,
   type PendingCopilotHitl,
 } from "@/lib/copilotHitlAutoResolve";
+import { copilotBridgeOrigin } from "@/lib/copilotBridge";
 
-const TRUSTED_ORIGIN =
-  process.env.NEXT_PUBLIC_COPILOT_URL?.replace(/\/$/, "") ??
-  "http://localhost:3001";
+// Null unless NEXT_PUBLIC_COPILOT_IFRAME_BRIDGE=true and a copilot URL is set
+// (audit L-14); with no origin the message bridge is not installed.
+const TRUSTED_ORIGIN = copilotBridgeOrigin({
+  enabled: process.env.NEXT_PUBLIC_COPILOT_IFRAME_BRIDGE,
+  url: process.env.NEXT_PUBLIC_COPILOT_URL,
+});
 const ACTIVITY_READABLE_ID = "__ams_activity_context";
 const PERMISSION_READABLE_ID = "__ams_permission_context";
 const ACTION_CONTEXT_READY_TIMEOUT_MS = 10000;
@@ -633,7 +637,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
 
   const pushContextToIframe = useCallback(() => {
     const iframe = iframeRef.current;
-    if (!iframe || !iframe.contentWindow) return;
+    if (!TRUSTED_ORIGIN || !iframe || !iframe.contentWindow) return;
 
     const payload = buildContextPayload();
     flushReadyActionExecutions(payload.readables);
@@ -738,7 +742,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
     reason?: HitlRejectionReason,
   ) => {
     const iframe = iframeRef.current;
-    if (!iframe?.contentWindow) return false;
+    if (!TRUSTED_ORIGIN || !iframe?.contentWindow) return false;
 
     iframe.contentWindow.postMessage(
       {
@@ -812,7 +816,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
 
   const postVoiceCommand = useCallback((command: CopilotVoiceCommand) => {
     const iframe = iframeRef.current;
-    if (!iframe?.contentWindow) return false;
+    if (!TRUSTED_ORIGIN || !iframe?.contentWindow) return false;
 
     iframe.contentWindow.postMessage(
       {
@@ -1305,7 +1309,7 @@ export function CopilotProvider({ children }: { children: ReactNode }) {
   }, [schedulePush, systemContext]);
 
   useEffect(() => {
-    if (user?.ai_enabled !== true) return;
+    if (!TRUSTED_ORIGIN || user?.ai_enabled !== true) return;
 
     const handleMessage = async (event: MessageEvent) => {
       if (event.origin !== TRUSTED_ORIGIN) return;

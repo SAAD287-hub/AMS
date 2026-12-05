@@ -14,7 +14,7 @@ from ..serializers.item_serializer import ItemSerializer
 from ..permissions import ItemPermission, ItemCopilotSearchPermission
 from ..services.deletion_policy import DeletionBlocked, bulk_item_delete_blockers, delete_with_policy
 from ..services import item_search
-from .utils import get_item_scope_locations, get_scope_tokens_from_request
+from .utils import get_item_scope_locations, get_scope_tokens_from_request, query_id
 from ..models.instance_model import ItemInstance
 from ..models.batch_model import ItemBatch
 
@@ -147,11 +147,10 @@ class ItemViewSet(viewsets.ModelViewSet):
 
         # 1. Row-Level Visibility Filtering
         if profile.power_level == 3:
-            # Tier 3 (Staff/Faculty) only see items allocated to them
-            queryset = queryset.filter(
-                allocations__allocated_to_person__user=user, 
-                allocations__status='ALLOCATED'
-            ).distinct()
+            # Tier 3 (no assigned location) would only see items allocated to
+            # them, but a Person record has no link to a login user, so there
+            # is nothing to match. The old join raised a 500 (audit L-1).
+            return queryset.none()
         # Tiers 0, 1, 2 can see all items for browsing/requesting
 
         # 2. Scoped Stock Annotations
@@ -187,7 +186,7 @@ class ItemViewSet(viewsets.ModelViewSet):
             restricted_available=restricted_total - restricted_in_transit - restricted_allocated,
         )
 
-        category_id = self.request.query_params.get('category')
+        category_id = query_id(self.request, 'category')
         if category_id:
             queryset = queryset.filter(category_id=category_id)
         return queryset
@@ -254,6 +253,13 @@ class ItemViewSet(viewsets.ModelViewSet):
         self.throttle_scope = 'item_search'
         payload = request.data or {}
 
+        # A non-numeric or negative limit made the view or SQL fail with a
+        # 500 (audit L-3); keep it a whole number between 1 and 50.
+        try:
+            limit = min(max(int(payload.get('limit') or 10), 1), 50)
+        except (TypeError, ValueError):
+            return Response({'limit': 'Must be a whole number.'}, status=status.HTTP_400_BAD_REQUEST)
+
         if not item_search.is_supported():
             # Feature flag off or DB is not Postgres, so caller should fall
             # back to the keyword resolver.
@@ -275,7 +281,7 @@ class ItemViewSet(viewsets.ModelViewSet):
             query_unit=str(payload.get('item_unit') or '').strip(),
             tracking_type=(payload.get('item_tracking_type') or None),
             category_type=(payload.get('item_category_type') or None),
-            limit=int(payload.get('limit') or 10),
+            limit=limit,
         )
 
         if hits is None:

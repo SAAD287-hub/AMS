@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildGoogleTranslateV2Body } from "@/lib/googleTranslateRequest";
-import { authorizeVoice, BodyTooLarge, readLimitedBody } from '@/lib/voiceRouteSecurity';
+import { authorizeVoice, providerUnavailable, BodyTooLarge, readLimitedBody } from '@/lib/voiceRouteSecurity';
 
 export const runtime = "nodejs";
 
@@ -19,12 +19,7 @@ export async function POST(request: NextRequest) {
   const denied = await authorizeVoice(request);
   if (denied) return denied;
   const apiKey = process.env.GOOGLE_TRANSLATE_API_KEY;
-  if (!apiKey) {
-    return jsonError(
-      "GOOGLE_TRANSLATE_API_KEY is not configured on the AMS frontend server.",
-      500,
-    );
-  }
+  if (!apiKey) return providerUnavailable("GOOGLE_TRANSLATE_API_KEY", "Voice translation");
 
   let body: { text?: string; source?: string; target?: string };
   try {

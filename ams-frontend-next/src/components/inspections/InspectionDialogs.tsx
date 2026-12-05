@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useId } from "react";
 import { apiFetch, fetchAllPages, apiRequest, type Page } from "@/lib/api";
 import { useCopilotForm, type CopilotFormField } from "@/hooks/useCopilotForm";
 import { searchCentralRegisterItemOptions } from "@/lib/inspectionCopilotForm";
@@ -80,9 +80,10 @@ function Field({
   children: React.ReactNode;
   span?: number;
 }) {
+  const labelId = useId();
   return (
-    <div className={"field" + (error ? " has-error" : "")} style={span ? { gridColumn: `span ${span}` } : undefined}>
-      <div className="field-label">
+    <div role="group" aria-labelledby={labelId} className={"field" + (error ? " has-error" : "")} style={span ? { gridColumn: `span ${span}` } : undefined}>
+      <div className="field-label" id={labelId}>
         {label}
         {required && <span className="field-req">*</span>}
       </div>

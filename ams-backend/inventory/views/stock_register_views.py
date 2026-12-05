@@ -16,6 +16,7 @@ from ..services.deletion_policy import (
     stock_register_blocker_annotations,
 )
 from notifications.services import notify_stock_register_closed, notify_stock_register_reopened
+from .utils import query_id
 
 
 class StockRegisterViewSet(viewsets.ModelViewSet):
@@ -53,7 +54,7 @@ class StockRegisterViewSet(viewsets.ModelViewSet):
                 queryset = queryset.none()
 
         # Optional store filter
-        store_id = self.request.query_params.get('store')
+        store_id = query_id(self.request, 'store')
         if store_id:
             queryset = queryset.filter(store_id=store_id)
 

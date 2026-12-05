@@ -1,4 +1,6 @@
 from django.db import models
+from django.db.models.functions import Lower
+from .code_generation import save_retrying_generated_code
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from decimal import Decimal
@@ -52,6 +54,14 @@ class Category(models.Model):
     class Meta:
         verbose_name_plural = 'Categories'
         unique_together = [['parent_category', 'name']]
+        constraints = [
+            # Case-insensitive, and NULL parents compare equal, so two
+            # top-level categories cannot share a name either (audit L-9).
+            models.UniqueConstraint(
+                Lower('name'), models.F('parent_category'),
+                nulls_distinct=False, name='category_name_ci_unique_per_parent',
+            ),
+        ]
         permissions = [
             ('view_categories', 'Can view categories'),
             ('create_categories', 'Can create categories'),
@@ -142,6 +152,16 @@ class Category(models.Model):
         if self.default_depreciation_rate and not self.is_fixed_asset():
             raise ValidationError("Depreciation rate can only be assigned to Fixed Assets")
 
+    def _next_code(self):
+        prefix = "CAT" if not self.parent_category else "SUB"
+        last = Category.objects.order_by('-id').first()
+        seq = (last.id + 1) if last else 1
+        while True:
+            candidate = f"{prefix}-{seq:04d}"
+            if not Category.objects.filter(code=candidate).exists():
+                return candidate
+            seq += 1
+
     def save(self, *args, **kwargs):
         request_user = kwargs.pop('request_user', None)
         audit_notes = kwargs.pop('audit_notes', None)
@@ -162,12 +182,14 @@ class Category(models.Model):
                 pass
 
         if not self.code:
-            prefix = "CAT" if not self.parent_category else "SUB"
-            last = Category.objects.order_by('-id').first()
-            seq = (last.id + 1) if last else 1
-            self.code = f"{prefix}-{seq:04d}"
-            
-        super().save(*args, **kwargs)
+            self.code = self._next_code()
+
+            def regenerate():
+                self.code = self._next_code()
+
+            save_retrying_generated_code(lambda: super(Category, self).save(*args, **kwargs), regenerate)
+        else:
+            super().save(*args, **kwargs)
 
         # Logic: If rate changed, log it.
         # If new item and rate is set, log it as initial rate.

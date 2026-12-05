@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 from django.conf import settings
-from django.db import connection
+from django.db import connection, transaction
 
 from .embeddings import build_query_text, embed_text
 
@@ -235,8 +235,10 @@ def _run_sql(*, bm25_query, query_vec, have_semantic, tracking_type,
     params.append(float(min_semantic_score or 0.0))
     params.append(int(limit))
 
+    # The savepoint keeps a failed statement from aborting the request's
+    # transaction; without it every later query failed (audit L-7).
     try:
-        with connection.cursor() as cur:
+        with transaction.atomic(), connection.cursor() as cur:
             cur.execute(sql, params)
             rows = cur.fetchall()
     except Exception as exc:

@@ -23,7 +23,7 @@ from ..services.serial_import import (
     extract_candidates_from_upload,
     parse_serial_candidates,
 )
-from .utils import ScopedViewSetMixin, get_item_scope_locations, get_scope_tokens_from_request
+from .utils import ScopedViewSetMixin, get_item_scope_locations, get_scope_tokens_from_request, query_id, query_ids
 from ..permissions import ItemInstancePermission
 
 
@@ -64,11 +64,11 @@ class ItemInstanceViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
             ),
         )
         
-        item_id = self.request.query_params.get('item')
+        item_id = query_id(self.request, 'item')
         if item_id:
             queryset = queryset.filter(item_id=item_id)
             
-        location_id = self.request.query_params.get('location')
+        location_id = query_id(self.request, 'location')
         if location_id:
             queryset = queryset.filter(current_location_id=location_id)
             
@@ -76,9 +76,8 @@ class ItemInstanceViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         if status:
             queryset = queryset.filter(status=status)
 
-        stock_entry_ids = self.request.query_params.get('stock_entry_ids')
-        if stock_entry_ids:
-            id_list = [sid.strip() for sid in stock_entry_ids.split(',') if sid.strip()]
+        id_list = query_ids(self.request, 'stock_entry_ids')
+        if id_list:
             queryset = queryset.filter(stock_entry_items__stock_entry_id__in=id_list).distinct()
 
         return queryset.filter(

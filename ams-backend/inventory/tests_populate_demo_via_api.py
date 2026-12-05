@@ -138,6 +138,7 @@ class DemoPopulationApiTests(TestCase):
         self.assertTrue(NotificationEvent.objects.exists())
         self.assertTrue(UserNotification.objects.exists())
 
+    @override_settings(DEBUG=True)
     def test_management_command_accepts_count_overrides(self):
         out = StringIO()
 
@@ -174,3 +175,19 @@ class DemoPopulationApiTests(TestCase):
         self.assertIn("Seeded user password", output)
         self.assertEqual(InspectionCertificate.objects.filter(contract_no__startswith="CMD-DEMO-").count(), 2)
         self.assertEqual(User.objects.filter(username__startswith="cmddemo.user").count(), 2)
+
+
+class DemoSeedingGuardTests(TestCase):
+    """Audit L-13: demo seeding had no guard against a live (DEBUG=False) system."""
+
+    def setUp(self):
+        User.objects.create_superuser(username="guard.admin", password="pw", email="")
+
+    @override_settings(DEBUG=False)
+    def test_refuses_when_debug_is_off(self):
+        from django.core.management.base import CommandError
+
+        with self.assertRaises(CommandError) as ctx:
+            call_command("populate_demo_via_api", username="guard.admin", stdout=StringIO())
+        self.assertIn("--force", str(ctx.exception))
+        self.assertFalse(User.objects.exclude(username="guard.admin").exists())

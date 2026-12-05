@@ -1,5 +1,34 @@
 from rest_framework import viewsets
+from rest_framework.exceptions import ValidationError
 from django.db.models import Q
+
+
+def query_id(request, name):
+    """Positive whole-number id from ``?name=``, or None when absent or blank.
+
+    Query-string ids went straight into ``filter(x_id=...)``, so a value such
+    as ``?item=abc`` made Django raise ValueError and the API answered 500
+    (audit L-3). A malformed id is now a 400 that names the parameter.
+    """
+    raw = request.query_params.get(name)
+    if raw is None or not raw.strip():
+        return None
+    return parse_id(raw, name)
+
+
+def query_ids(request, name):
+    """Comma-separated ids from ``?name=``; None when absent or blank."""
+    raw = request.query_params.get(name)
+    if raw is None or not raw.strip():
+        return None
+    return [parse_id(piece, name) for piece in raw.split(',') if piece.strip()]
+
+
+def parse_id(raw, name):
+    text = str(raw).strip()
+    if not (text.isascii() and text.isdigit()) or int(text) < 1:
+        raise ValidationError({name: 'Must be a positive whole number.'})
+    return int(text)
 
 
 def lock_for_update(instance):

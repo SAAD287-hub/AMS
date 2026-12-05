@@ -1,6 +1,7 @@
 from django.db.models import TextField, Value
 from django.db.models.functions import Coalesce, Concat
 
+from ..models.depreciation_model import FixedAssetRegisterEntry, FixedAssetStatus
 from ..models.history_model import MovementHistory
 from ..models.instance_model import InstanceStatus, ItemInstance
 from ..models.stock_record_model import StockRecord
@@ -24,6 +25,7 @@ def reversal_blockers_for_receipt(entry):
 
     for item_entry in entry.items.all():
         instances = list(item_entry.instances.all())
+        blockers.extend(_capitalisation_blockers(item_entry, instances))
         for inst in instances:
             if inst.status != InstanceStatus.AVAILABLE:
                 blockers.append(
@@ -49,6 +51,34 @@ def reversal_blockers_for_receipt(entry):
                     f'but {item_entry.quantity} were received on this entry.'
                 )
 
+    return blockers
+
+
+def _capitalisation_blockers(item_entry, instances):
+    """Register entries a reversal would break (audit L-4).
+
+    A unit's register entry is PROTECT, so deleting the unit raised
+    ProtectedError (500). A LOT entry on the receipt's batch stayed ACTIVE
+    after its stock was removed and kept depreciating. The asset has to be
+    disposed (or its register entry corrected) before the receipt can go.
+    """
+    blockers = []
+    if instances:
+        assets = FixedAssetRegisterEntry.objects.filter(instance__in=instances).select_related('instance')
+        for asset in assets:
+            blockers.append(
+                f'Instance {asset.instance.serial_number or asset.instance_id} for {item_entry.item.name} '
+                f'is capitalised as fixed asset {asset.asset_number or asset.pk}.'
+            )
+    elif item_entry.batch_id:
+        asset = FixedAssetRegisterEntry.objects.filter(batch_id=item_entry.batch_id).exclude(
+            status=FixedAssetStatus.DISPOSED,
+        ).first()
+        if asset:
+            blockers.append(
+                f'Batch {item_entry.batch.batch_number} of {item_entry.item.name} is capitalised as '
+                f'fixed asset {asset.asset_number or asset.pk}; dispose the asset before reversing this receipt.'
+            )
     return blockers
 
 

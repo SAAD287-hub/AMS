@@ -172,16 +172,16 @@ function ChangePasswordModal({
         >
           <div className="modal-body profile-password-body">
             <div className="field">
-              <div className="field-label">Current password</div>
-              <input type="password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} autoComplete="current-password" />
+              <label className="field-label" htmlFor="topbar-current-password">Current password</label>
+              <input id="topbar-current-password" type="password" value={currentPassword} onChange={event => setCurrentPassword(event.target.value)} autoComplete="current-password" />
             </div>
             <div className="field">
-              <div className="field-label">New password</div>
-              <input type="password" value={newPassword} onChange={event => setNewPassword(event.target.value)} autoComplete="new-password" />
+              <label className="field-label" htmlFor="topbar-new-password">New password</label>
+              <input id="topbar-new-password" type="password" value={newPassword} onChange={event => setNewPassword(event.target.value)} autoComplete="new-password" />
             </div>
             <div className="field">
-              <div className="field-label">Confirm new password</div>
-              <input type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" />
+              <label className="field-label" htmlFor="topbar-confirm-new-password">Confirm new password</label>
+              <input id="topbar-confirm-new-password" type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" />
             </div>
           </div>
           <footer className="modal-foot">
@@ -358,12 +358,12 @@ function ProfileSettingsModal({
                 <div className="form-section-body">
                   <div className="form-grid cols-2">
                     <div className="field">
-                      <div className="field-label">First name</div>
-                      <input value={draftFirstName} onChange={event => setDraftFirstName(event.target.value)} autoComplete="given-name" />
+                      <label className="field-label" htmlFor="topbar-first-name">First name</label>
+                      <input id="topbar-first-name" value={draftFirstName} onChange={event => setDraftFirstName(event.target.value)} autoComplete="given-name" />
                     </div>
                     <div className="field">
-                      <div className="field-label">Last name</div>
-                      <input value={draftLastName} onChange={event => setDraftLastName(event.target.value)} autoComplete="family-name" />
+                      <label className="field-label" htmlFor="topbar-last-name">Last name</label>
+                      <input id="topbar-last-name" value={draftLastName} onChange={event => setDraftLastName(event.target.value)} autoComplete="family-name" />
                     </div>
                     <div className="field profile-password-action-field">
                       <div className="field-label">Password</div>

@@ -5,6 +5,7 @@ from django.utils import timezone
 from ..models.inspection_model import InspectionCertificate, InspectionItem, InspectionStage, InspectionDocument
 from ..models.stockentry_model import StockEntry
 from ..models import Item, ItemBatch
+from .uniqueness import reject_case_duplicate
 
 ALLOWED_MIME_TYPES = {
     'application/pdf',
@@ -176,6 +177,10 @@ class InspectionDocumentSerializer(serializers.ModelSerializer):
         validate_uploaded_file(value)
         return value
 
+def _without_id(item_data):
+    return {key: value for key, value in item_data.items() if key != 'id'}
+
+
 class InspectionItemSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False)
     item_name = serializers.CharField(source='item.name', read_only=True)
@@ -307,6 +312,12 @@ class InspectionCertificateListSerializer(serializers.ModelSerializer):
 
 
 class InspectionCertificateSerializer(serializers.ModelSerializer):
+    def validate_contract_no(self, value):
+        return reject_case_duplicate(
+            self, InspectionCertificate, 'contract_no', value,
+            'An inspection certificate with this contract number already exists.',
+        )
+
     items = InspectionItemSerializer(many=True)
     documents = InspectionDocumentSerializer(many=True, read_only=True)
     stock_entries = InspectionRelatedStockEntrySerializer(many=True, read_only=True)
@@ -461,7 +472,8 @@ class InspectionCertificateSerializer(serializers.ModelSerializer):
         with transaction.atomic():
             certificate = InspectionCertificate.objects.create(**validated_data)
             for item_data in items_data:
-                InspectionItem.objects.create(inspection_certificate=certificate, **item_data)
+                # A client-sent id never becomes the new row's key (audit L-6).
+                InspectionItem.objects.create(inspection_certificate=certificate, **_without_id(item_data))
             
             # Handle document uploads from request.FILES
             if request and request.FILES:
@@ -584,8 +596,10 @@ class InspectionCertificateSerializer(serializers.ModelSerializer):
                             item_instance.save()
                             new_item_ids.append(item_id)
                         elif instance.stage != InspectionStage.FINANCE_REVIEW:
-                            # Create new
-                            new_item = InspectionItem.objects.create(inspection_certificate=instance, **item_data)
+                            # Create new. An id that is not one of this
+                            # certificate's lines is ignored rather than used
+                            # as the primary key (audit L-6).
+                            new_item = InspectionItem.objects.create(inspection_certificate=instance, **_without_id(item_data))
                             new_item_ids.append(new_item.id)
                     
                     # Delete removed

@@ -794,9 +794,16 @@ class InspectionViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         generator.generate(buffer)
         
         buffer.seek(0)
-        filename = f"Inspection_Certificate_{instance.contract_no}.pdf"
-        
+        import re
+        from django.utils.http import content_disposition_header
+
+        # The contract number is user text: drop control characters and let
+        # Django quote it (quotes escaped, non-ASCII as filename*). It used to
+        # be pasted in raw, so a newline raised BadHeaderError (audit L-5).
+        contract_no = re.sub(r'[\x00-\x1f\x7f]+', ' ', instance.contract_no or '').strip()
+        filename = f"Inspection_Certificate_{contract_no}.pdf"
+
         # Use inline Content-Disposition so it opens in the browser's PDF viewer
         response = HttpResponse(buffer, content_type='application/pdf')
-        response['Content-Disposition'] = f'inline; filename="{filename}"'
+        response['Content-Disposition'] = content_disposition_header(False, filename)
         return response

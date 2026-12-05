@@ -1,10 +1,16 @@
 from rest_framework import serializers
 from django.db import models
 from ..models.instance_model import ItemInstance
+from .uniqueness import reject_case_duplicate
 from ..services.depreciation_service import depreciation_summary_for_asset, empty_depreciation_summary
 
 
 class ItemInstanceSerializer(serializers.ModelSerializer):
+    def validate_serial_number(self, value):
+        return reject_case_duplicate(
+            self, ItemInstance, 'serial_number', value, 'Another unit already has this serial number.',
+        )
+
     item_name = serializers.CharField(source='item.name', read_only=True)
     item_code = serializers.CharField(source='item.code', read_only=True)
     item_category_name = serializers.CharField(source='item.category.name', read_only=True)

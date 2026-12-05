@@ -1,4 +1,5 @@
 from django.db import models
+from .code_generation import save_retrying_generated_code
 from django.contrib.auth.models import User
 from django.contrib.postgres.search import SearchVectorField
 
@@ -133,6 +134,11 @@ class Item(models.Model):
     def save(self, *args, **kwargs):
         if not self.code:
             self.code = self.generate_item_code()
+
+            def regenerate():
+                self.code = self.generate_item_code()
+
+            return save_retrying_generated_code(lambda: super(Item, self).save(*args, **kwargs), regenerate)
         super().save(*args, **kwargs)
 
     def generate_item_code(self):

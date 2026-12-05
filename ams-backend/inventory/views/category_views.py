@@ -3,6 +3,7 @@ from rest_framework import viewsets, permissions, filters, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db.models import Prefetch
+from django.utils import timezone
 from ..models.category_model import Category, CategoryRateHistory
 from ..serializers.category_serializer import CategorySerializer
 from ..permissions import CategoryPermission
@@ -130,7 +131,9 @@ class CategoryViewSet(viewsets.ModelViewSet):
         if hasattr(category, '_prefetched_objects_cache') and 'rate_history' in category._prefetched_objects_cache:
             history_list = category._prefetched_objects_cache['rate_history']
             for history in history_list:
-                if history.changed_at and history.changed_at <= target_date:
+                # changed_at is a datetime and target_date a date; compare by
+                # day so a change applies from the day it was made (audit L-2).
+                if history.changed_at and timezone.localdate(history.changed_at) <= target_date:
                     rate = history.rate
                     break
         

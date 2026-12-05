@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useId } from "react";
 import { useRouter } from "next/navigation";
 import { Topbar } from "@/components/Topbar";
 import { ListPagination } from "@/components/ListPagination";
@@ -186,9 +186,10 @@ function Field({ label, required, error, hint, children }: {
   hint?: string;
   children: React.ReactNode;
 }) {
+  const labelId = useId();
   return (
-    <div className={"field" + (error ? " has-error" : "")}>
-      <div className="field-label">{label}{required && <span className="field-req">*</span>}</div>
+    <div role="group" aria-labelledby={labelId} className={"field" + (error ? " has-error" : "")}>
+      <div className="field-label" id={labelId}>{label}{required && <span className="field-req">*</span>}</div>
       {children}
       {error ? <div className="field-error">{error}</div> : hint ? <div className="field-hint">{hint}</div> : null}
     </div>

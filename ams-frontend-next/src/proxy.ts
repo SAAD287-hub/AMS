@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { PROTECTED_ADMIN_ROUTES, hasPermission } from "@/lib/adminPermissions";
+import { PROTECTED_ADMIN_ROUTES, SIGNED_IN_ROUTES, hasPermission } from "@/lib/adminPermissions";
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
+// Server side, so the private backend address is preferred when set (audit L-18).
+const API_BASE = process.env.AMS_BACKEND_URL ?? process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 type MeResponse = {
   is_superuser?: boolean;
@@ -56,6 +57,10 @@ function requiredPermissionForPath(pathname: string) {
   return match?.[1];
 }
 
+function isSignedInRoute(pathname: string) {
+  return SIGNED_IN_ROUTES.some(prefix => pathname === prefix || pathname.startsWith(`${prefix}/`));
+}
+
 function decide(request: NextRequest, me: MeResponse, requiredPermission: string) {
   const isAllowed = Boolean(me.is_superuser) || hasPermission(me.permissions, requiredPermission);
   return isAllowed ? NextResponse.next() : NextResponse.redirect(new URL("/403", request.url));
@@ -63,13 +68,15 @@ function decide(request: NextRequest, me: MeResponse, requiredPermission: string
 
 export async function proxy(request: NextRequest) {
   const requiredPermission = requiredPermissionForPath(request.nextUrl.pathname);
-  if (!requiredPermission) return NextResponse.next();
+  const signedInOnly = !requiredPermission && isSignedInRoute(request.nextUrl.pathname);
+  if (!requiredPermission && !signedInOnly) return NextResponse.next();
 
   const cookie = request.headers.get("cookie") ?? "";
   const hasAccessCookie = cookie.includes("ams_access=") || cookie.includes("ams_refresh=");
   if (!hasAccessCookie) {
     return NextResponse.redirect(new URL("/login", request.url));
   }
+  if (!requiredPermission) return NextResponse.next();
 
   const key = cacheKey(request);
   const cached = readCache(key);
@@ -107,5 +114,11 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/users/:path*", "/roles/:path*", "/locations/:path*", "/categories/:path*", "/items/:path*", "/stock-entries/:path*", "/employees/:path*", "/stock-registers/:path*", "/reports/:path*", "/inspections/:path*", "/maintenance/:path*"],
+  matcher: [
+    "/users/:path*", "/roles/:path*", "/locations/:path*", "/categories/:path*", "/items/:path*",
+    "/stock-entries/:path*", "/employees/:path*", "/stock-registers/:path*", "/reports/:path*",
+    "/inspections/:path*", "/maintenance/:path*",
+    "/depreciation/:path*", "/stores/:path*", "/digital-registers/:path*",
+    "/dashboard/:path*", "/notifications/:path*", "/vendors/:path*", "/audit/:path*",
+  ],
 };

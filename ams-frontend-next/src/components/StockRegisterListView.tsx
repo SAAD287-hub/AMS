@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, useId } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import { ListPagination } from "@/components/ListPagination";
@@ -47,9 +47,10 @@ function ModalField({
   children: React.ReactNode;
   span?: number;
 }) {
+  const labelId = useId();
   return (
-    <div className="field" style={{ gridColumn: `span ${span}` }}>
-      <div className="field-label">{label}</div>
+    <div role="group" aria-labelledby={labelId} className="field" style={{ gridColumn: `span ${span}` }}>
+      <div className="field-label" id={labelId}>{label}</div>
       {children}
       {hint ? <div className="field-hint">{hint}</div> : null}
     </div>

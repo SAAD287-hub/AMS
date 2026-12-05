@@ -1,4 +1,5 @@
 from django.db import models
+from .code_generation import save_retrying_generated_code
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
@@ -205,7 +206,11 @@ class StockEntry(models.Model):
         date_str = timezone.now().strftime('%Y%m%d')
         last_entry = StockEntry.objects.all().order_by('-id').first()
         next_id = (last_entry.id + 1) if last_entry else 1
-        return f"{prefix}-{date_str}-{next_id:04d}"
+        while True:
+            candidate = f"{prefix}-{date_str}-{next_id:04d}"
+            if not StockEntry.objects.filter(entry_number=candidate).exists():
+                return candidate
+            next_id += 1
 
     class Meta:
         permissions = [
@@ -231,6 +236,11 @@ class StockEntry(models.Model):
     def save(self, *args, **kwargs):
         if not self.entry_number:
             self.entry_number = self.generate_entry_number()
+
+            def regenerate():
+                self.entry_number = self.generate_entry_number()
+
+            return save_retrying_generated_code(lambda: super(StockEntry, self).save(*args, **kwargs), regenerate)
         super().save(*args, **kwargs)
 
 class StockEntryItem(models.Model):

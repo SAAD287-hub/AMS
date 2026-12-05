@@ -10,6 +10,7 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { CopilotProvider } from "@/contexts/CopilotContext";
 import { NotificationToastHost } from "@/components/NotificationToastHost";
 import { ToastProvider, ToastBridgeInstaller } from "@/components/Toast";
+import { DialogFocusManager } from "@/components/DialogFocusManager";
 // Scoped to the dashboard: the assistant/Copilot surfaces are the only
 // consumers of these tokens, and globals.css reads (never redefines) them, so
 // its two-class overrides keep winning on specificity regardless of load order.
@@ -91,6 +92,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         <CopilotProvider>
           <ToastProvider>
             <ToastBridgeInstaller />
+            <DialogFocusManager />
             <div className="app-frame">
               <AppSidebar />
               <div className="main-col">

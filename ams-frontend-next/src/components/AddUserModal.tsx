@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef } from "react";
+import { useState, useEffect, useMemo, useRef, useId } from "react";
 import { API_BASE, apiFetch, fetchAllPages, friendlyMessage, type Page } from "@/lib/api";
 import { type Location, type User } from "@/lib/userUiShared";
 import { useAuth } from "@/contexts/AuthContext";
@@ -83,9 +83,10 @@ function Field({ label, required, error, hint, children, span = 1 }: {
   label: string; required?: boolean; error?: string; hint?: string;
   children: React.ReactNode; span?: number;
 }) {
+  const labelId = useId();
   return (
-    <div className={"field" + (error ? " has-error" : "")} style={{ gridColumn: `span ${span}` }}>
-      <div className="field-label">
+    <div role="group" aria-labelledby={labelId} className={"field" + (error ? " has-error" : "")} style={{ gridColumn: `span ${span}` }}>
+      <div className="field-label" id={labelId}>
         {label}{required && <span className="field-req">*</span>}
       </div>
       {children}
@@ -533,12 +534,12 @@ function AdminChangePasswordModal({
         >
           <div className="modal-body profile-password-body">
             <div className="field">
-              <div className="field-label">New password</div>
-              <input type="password" value={newPassword} onChange={event => setNewPassword(event.target.value)} autoComplete="new-password" />
+              <label className="field-label" htmlFor="addusermodal-new-password">New password</label>
+              <input id="addusermodal-new-password" type="password" value={newPassword} onChange={event => setNewPassword(event.target.value)} autoComplete="new-password" />
             </div>
             <div className="field">
-              <div className="field-label">Confirm new password</div>
-              <input type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" />
+              <label className="field-label" htmlFor="addusermodal-confirm-new-password">Confirm new password</label>
+              <input id="addusermodal-confirm-new-password" type="password" value={confirmPassword} onChange={event => setConfirmPassword(event.target.value)} autoComplete="new-password" />
             </div>
           </div>
           <footer className="modal-foot">

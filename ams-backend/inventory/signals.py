@@ -919,8 +919,10 @@ def _has_embedding(item_id: int) -> bool:
     """Check whether the Postgres-only embedding column already has a value."""
     if connection.vendor != 'postgresql':
         return False
+    # The savepoint keeps a failed statement from aborting the request's
+    # transaction; without it every later query failed (audit L-7).
     try:
-        with connection.cursor() as cur:
+        with transaction.atomic(), connection.cursor() as cur:
             cur.execute(
                 "SELECT embedding IS NOT NULL FROM inventory_item WHERE id = %s",
                 [item_id],
@@ -935,8 +937,10 @@ def _write_embedding(item_id: int, vector) -> bool:
     """Persist an embedding vector to the Postgres-only column."""
     if connection.vendor != 'postgresql':
         return False
+    # The savepoint keeps a failed statement from aborting the request's
+    # transaction; without it every later query failed (audit L-7).
     try:
-        with connection.cursor() as cur:
+        with transaction.atomic(), connection.cursor() as cur:
             cur.execute(
                 "UPDATE inventory_item SET embedding = %s::vector WHERE id = %s",
                 [str(list(vector)), item_id],
@@ -956,8 +960,10 @@ def _refresh_tsvector(item_id: int) -> None:
         C - specifications
         D - category path         (lowest, broadest)
     """
+    # The savepoint keeps a failed statement from aborting the request's
+    # transaction; without it every later query failed (audit L-7).
     try:
-        with connection.cursor() as cur:
+        with transaction.atomic(), connection.cursor() as cur:
             cur.execute(
                 """
                 UPDATE inventory_item AS i

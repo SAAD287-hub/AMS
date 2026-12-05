@@ -5,6 +5,7 @@ from django.db.models import Q
 from rest_framework import serializers
 from ..models.category_model import Category, CategoryRateHistory
 from ..services.deletion_policy import get_delete_blockers
+from .uniqueness import reject_case_duplicate
 
 class RateHistorySerializer(serializers.ModelSerializer):
     changed_by_name = serializers.CharField(source='changed_by.username', read_only=True)
@@ -66,6 +67,17 @@ class CategorySerializer(serializers.ModelSerializer):
     def validate(self, attrs):
         attrs = super().validate(attrs)
         instance = self.instance
+
+        if 'name' in attrs or 'parent_category' in attrs:
+            name = attrs.get('name', getattr(instance, 'name', None))
+            parent = attrs['parent_category'] if 'parent_category' in attrs else getattr(instance, 'parent_category', None)
+            try:
+                reject_case_duplicate(
+                    self, Category, 'name', name, 'A category with this name already exists here.',
+                    parent_category=parent,
+                )
+            except serializers.ValidationError as exc:
+                raise serializers.ValidationError({'name': exc.detail})
 
         # Audit M-7: items with no tracking type of their own fall back to the
         # category's, so changing it would silently re-type their stock.

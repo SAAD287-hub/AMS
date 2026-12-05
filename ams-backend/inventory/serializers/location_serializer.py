@@ -2,6 +2,7 @@ from rest_framework import serializers
 from django.core.exceptions import ValidationError as DjangoValidationError
 from ..models.location_model import Location, LocationTag, LocationType
 from ..services.deletion_policy import get_delete_blockers
+from .uniqueness import reject_case_duplicate
 
 
 class LocationTagSerializer(serializers.ModelSerializer):
@@ -26,6 +27,9 @@ class LocationTagSerializer(serializers.ModelSerializer):
 
 
 class LocationSerializer(serializers.ModelSerializer):
+    def validate_name(self, value):
+        return reject_case_duplicate(self, Location, 'name', value, 'A location with this name already exists.')
+
     parent_location_display = serializers.StringRelatedField(source='parent_location', read_only=True)
     tags_display = LocationTagSerializer(source='tags', many=True, read_only=True)
     main_store_name = serializers.CharField(write_only=True, required=False, allow_blank=True, trim_whitespace=True)

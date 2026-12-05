@@ -1,4 +1,6 @@
 from django.db import models
+from django.db.models.functions import Lower
+from .code_generation import save_retrying_generated_code
 from django.conf import settings
 
 
@@ -32,6 +34,10 @@ class Vendor(models.Model):
     class Meta:
         ordering = ['name']
         indexes = [models.Index(fields=['is_active'])]
+        constraints = [
+            # Case-insensitive, matching the iexact lookups that use it (audit L-9).
+            models.UniqueConstraint(Lower('name'), name='vendor_name_ci_unique'),
+        ]
 
     def __str__(self) -> str:
         return self.name
@@ -39,6 +45,11 @@ class Vendor(models.Model):
     def save(self, *args, **kwargs):
         if not self.code:
             self.code = self._generate_code()
+
+            def regenerate():
+                self.code = self._generate_code()
+
+            return save_retrying_generated_code(lambda: super(Vendor, self).save(*args, **kwargs), regenerate)
         super().save(*args, **kwargs)
 
     def _generate_code(self) -> str:

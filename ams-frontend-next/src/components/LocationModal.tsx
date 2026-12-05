@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode, useId } from "react";
 import { apiFetch, fetchAllPages, type Page } from "@/lib/api";
 import { ThemedSelect } from "@/components/ThemedSelect";
 import { LOCATION_TYPE_LABELS, locationTagCategoryLabel, locationTypeLabel, type LocationRecord, type LocationTagRecord } from "@/lib/userUiShared";
@@ -26,9 +26,10 @@ function Field({ label, required, error, hint, children, span = 1, copilotField 
   span?: number;
   copilotField?: string;
 }) {
+  const labelId = useId();
   return (
-    <div className={"field" + (error ? " has-error" : "")} style={{ gridColumn: `span ${span}` }} data-copilot-field={copilotField}>
-      <div className="field-label">{label}{required && <span className="field-req">*</span>}</div>
+    <div role="group" aria-labelledby={labelId} className={"field" + (error ? " has-error" : "")} style={{ gridColumn: `span ${span}` }} data-copilot-field={copilotField}>
+      <div className="field-label" id={labelId}>{label}{required && <span className="field-req">*</span>}</div>
       {children}
       {error ? <div className="field-error">{error}</div> : hint ? <div className="field-hint">{hint}</div> : null}
     </div>

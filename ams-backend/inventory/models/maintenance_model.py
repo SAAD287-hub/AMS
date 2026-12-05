@@ -3,6 +3,7 @@ from decimal import Decimal
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator
 from django.db import models
+from .code_generation import save_retrying_generated_code
 from django.utils import timezone
 
 
@@ -226,16 +227,25 @@ class MaintenanceWorkOrder(models.Model):
             return None
         return max(0, int((self.downtime_end - self.downtime_start).total_seconds() // 60))
 
+    def _next_work_order_number(self):
+        last = MaintenanceWorkOrder.objects.order_by("-id").first()
+        next_seq = (last.id + 1) if last else 1
+        while True:
+            candidate = f"MWO-{next_seq:06d}"
+            if not MaintenanceWorkOrder.objects.filter(work_order_number=candidate).exists():
+                return candidate
+            next_seq += 1
+
     def save(self, *args, **kwargs):
         if not self.work_order_number:
-            last = MaintenanceWorkOrder.objects.order_by("-id").first()
-            next_seq = (last.id + 1) if last else 1
-            while True:
-                candidate = f"MWO-{next_seq:06d}"
-                if not MaintenanceWorkOrder.objects.filter(work_order_number=candidate).exists():
-                    self.work_order_number = candidate
-                    break
-                next_seq += 1
+            self.work_order_number = self._next_work_order_number()
+
+            def regenerate():
+                self.work_order_number = self._next_work_order_number()
+
+            return save_retrying_generated_code(
+                lambda: super(MaintenanceWorkOrder, self).save(*args, **kwargs), regenerate,
+            )
         super().save(*args, **kwargs)
 
     def __str__(self):

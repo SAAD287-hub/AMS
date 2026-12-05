@@ -4,6 +4,7 @@ from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
+from .code_generation import save_retrying_generated_code
 from django.utils import timezone
 
 
@@ -190,18 +191,27 @@ class FixedAssetRegisterEntry(models.Model):
                 policy = DepreciationPolicy.objects.create(name="FBR WDV", is_default=True, is_active=True)
             self.policy = policy
 
-        if not self.asset_number:
-            last = FixedAssetRegisterEntry.objects.order_by("-id").first()
-            next_seq = (last.id + 1) if last else 1
-            while True:
-                candidate = f"FA-{next_seq:06d}"
-                if not FixedAssetRegisterEntry.objects.filter(asset_number=candidate).exists():
-                    self.asset_number = candidate
-                    break
-                next_seq += 1
         if not self.depreciation_start_date:
             self.depreciation_start_date = self.capitalization_date
+        if not self.asset_number:
+            self.asset_number = self._next_asset_number()
+
+            def regenerate():
+                self.asset_number = self._next_asset_number()
+
+            return save_retrying_generated_code(
+                lambda: super(FixedAssetRegisterEntry, self).save(*args, **kwargs), regenerate,
+            )
         super().save(*args, **kwargs)
+
+    def _next_asset_number(self):
+        last = FixedAssetRegisterEntry.objects.order_by("-id").first()
+        next_seq = (last.id + 1) if last else 1
+        while True:
+            candidate = f"FA-{next_seq:06d}"
+            if not FixedAssetRegisterEntry.objects.filter(asset_number=candidate).exists():
+                return candidate
+            next_seq += 1
 
     def __str__(self):
         return f"{self.asset_number} - {self.item.name}"

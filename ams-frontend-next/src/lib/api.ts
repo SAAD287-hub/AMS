@@ -1,3 +1,4 @@
+import { coordinatedRefresh, type RefreshOutcome } from './refreshCoordinator';
 export const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export type ApiErrorDetails = {
@@ -329,7 +330,6 @@ export class ApiError extends Error {
   }
 }
 
-type RefreshOutcome = 'refreshed' | 'rejected' | 'failed';
 let refreshInFlight: Promise<RefreshOutcome> | null = null;
 
 /**
@@ -417,6 +417,7 @@ export async function apiRequest(path: string, options?: RequestInit): Promise<R
     return fetch(`${API_BASE}${path}`, { ...options, credentials: 'include', headers });
   };
 
+  const sentAt = Date.now();
   let res = await send();
 
   // A token cached from before the secret rotated comes back as a CSRF 403, so
@@ -437,12 +438,14 @@ export async function apiRequest(path: string, options?: RequestInit): Promise<R
   if (res.status !== 401 || path.startsWith('/auth/cookie/')) return res;
   if (sessionExpired) return res;
   if (!refreshInFlight) {
-    refreshInFlight = apiRequest('/auth/cookie/refresh/', { method: 'POST' })
+    // Serialised across tabs; skipped when another tab already refreshed
+    // after this request was sent (audit L-16).
+    refreshInFlight = coordinatedRefresh(sentAt, () => apiRequest('/auth/cookie/refresh/', { method: 'POST' })
       .then((response): RefreshOutcome => {
         if (response.ok) return 'refreshed';
         return response.status === 401 || response.status === 403 ? 'rejected' : 'failed';
       })
-      .catch((): RefreshOutcome => 'failed')
+      .catch((): RefreshOutcome => 'failed'))
       .finally(() => { refreshInFlight = null; });
   }
   const outcome = await refreshInFlight;

@@ -9,7 +9,7 @@ from ..serializers.allocation_serializer import StockAllocationSerializer
 from ..models.history_model import MovementAction, MovementHistory
 from ..permissions import StockAllocationPermission
 
-from .utils import ScopedViewSetMixin, lock_for_update
+from .utils import ScopedViewSetMixin, lock_for_update, query_id
 
 class StockAllocationViewSet(ScopedViewSetMixin, viewsets.ReadOnlyModelViewSet):
     # Read-only (audit M-10): allocations are created and changed by stock
@@ -113,15 +113,15 @@ class StockAllocationViewSet(ScopedViewSetMixin, viewsets.ReadOnlyModelViewSet):
         if status_filter:
             queryset = queryset.filter(status=status_filter)
             
-        person_id = self.request.query_params.get('person')
+        person_id = query_id(self.request, 'person')
         if person_id:
             queryset = queryset.filter(allocated_to_person_id=person_id)
             
-        location_id = self.request.query_params.get('location')
+        location_id = query_id(self.request, 'location')
         if location_id:
             queryset = queryset.filter(allocated_to_location_id=location_id)
             
-        source_loc_id = self.request.query_params.get('source_location')
+        source_loc_id = query_id(self.request, 'source_location')
         if source_loc_id:
             queryset = queryset.filter(source_location_id=source_loc_id)
             

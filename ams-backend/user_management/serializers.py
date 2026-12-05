@@ -29,22 +29,14 @@ _AVATAR_ALLOWED_EXTENSIONS = frozenset({'.jpg', '.jpeg', '.png', '.webp'})
 
 
 def _blacklist_user_refresh_tokens(user) -> None:
-    """Blacklist every outstanding refresh token for the user.
+    """Blacklist the user's live refresh tokens after a password change.
 
-    Invoked after a password change so that previously issued sessions
-    (including any leaked refresh cookie) cannot survive the reset.
+    Previously issued sessions (including any leaked refresh cookie) cannot
+    survive the reset. See ams.token_revocation (audit L-10).
     """
-    try:
-        from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
-        from rest_framework_simplejwt.tokens import RefreshToken
-        from rest_framework_simplejwt.exceptions import TokenError
-    except Exception:  # pragma: no cover - app always installed in this project
-        return
-    for outstanding in OutstandingToken.objects.filter(user=user):
-        try:
-            RefreshToken(outstanding.token).blacklist()
-        except TokenError:
-            continue
+    from ams.token_revocation import blacklist_live_refresh_tokens
+
+    blacklist_live_refresh_tokens(user)
 
 
 def _actor_permission_codenames(actor) -> set[str]:

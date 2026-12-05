@@ -1,3 +1,5 @@
+from django.core.exceptions import ObjectDoesNotExist
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.authentication import JWTAuthentication
 from rest_framework.authentication import SessionAuthentication
 from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
@@ -29,3 +31,22 @@ class JWTCookieAuthentication(JWTAuthentication):
             return None
         SessionAuthentication().enforce_csrf(request)
         return user, validated_token
+
+    def get_user(self, validated_token):
+        user = super().get_user(validated_token)
+        try:
+            profile = user.profile
+        except ObjectDoesNotExist:
+            # Every user gets a profile when created; one can still go missing
+            # (bulk insert, manual delete). Views read request.user.profile
+            # without a guard and failed with a 500 (audit L-3). Recreate the
+            # same empty profile the signal would have made: no locations.
+            from user_management.models import UserProfile
+
+            profile, _ = UserProfile.objects.get_or_create(user=user)
+            user.profile = profile
+        # The refresh endpoint already refuses a deactivated profile; the
+        # access token kept working until it expired (audit L-11).
+        if not profile.is_active:
+            raise AuthenticationFailed('User is inactive.', code='user_inactive')
+        return user

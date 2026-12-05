@@ -4,7 +4,7 @@ from django.db.models.functions import Coalesce
 from ..models.batch_model import ItemBatch
 from ..serializers.batch_serializer import ItemBatchSerializer
 from ..permissions import ItemReadPermission
-from .utils import get_item_scope_locations, get_scope_tokens_from_request
+from .utils import get_item_scope_locations, get_scope_tokens_from_request, query_id
 
 class ItemBatchViewSet(viewsets.ReadOnlyModelViewSet):
     """
@@ -26,11 +26,11 @@ class ItemBatchViewSet(viewsets.ReadOnlyModelViewSet):
             get_scope_tokens_from_request(self.request),
         )
         
-        item_id = self.request.query_params.get('item')
+        item_id = query_id(self.request, 'item')
         if item_id:
             queryset = queryset.filter(item_id=item_id)
 
-        location_id = self.request.query_params.get('location')
+        location_id = query_id(self.request, 'location')
         if location_id:
             queryset = queryset.filter(stock_records__location_id=location_id)
 

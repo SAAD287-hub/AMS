@@ -192,3 +192,28 @@ operator:
   link on audit events, and cancelling a receipt detaches removed units from
   their movement rows. Set the runtime role in `.env` and use the owner role
   only for `migrate`.
+
+## Security remediation, phase 3 (December 2026)
+
+Migration `inventory.0081_case_insensitive_uniqueness` makes serial
+numbers, contract numbers, location, tag and vendor names unique regardless
+of letter case, and top-level category names unique. It first looks for
+rows that differ only by case; if it finds any it stops with their ids and
+changes nothing. Rename those rows and run `migrate` again.
+
+New settings, all optional:
+
+- Backend `CACHE_BACKEND`: `locmem` (default, one process) or `database`
+  (several workers share throttle counts; run `manage.py createcachetable`
+  once).
+- Frontend `APP_ORIGIN`: the public origin of the app, for the voice
+  routes' origin check behind a TLS proxy.
+- Frontend `NEXT_PUBLIC_COPILOT_IFRAME_BRIDGE`: leave `false`. The external
+  copilot iframe is no longer mounted, and the message bridge to it is off
+  unless this is `true` and `NEXT_PUBLIC_COPILOT_URL` is set.
+
+`populate_demo_via_api` refuses to run when `DEBUG` is off unless `--force`
+is given; demo users share one known password.
+
+When deploying: schedule `manage.py flushexpiredtokens` daily so the
+refresh-token tables do not grow without bound.

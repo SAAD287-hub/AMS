@@ -85,21 +85,10 @@ def _set_token_cookies(response, access_token: str, refresh_token: str | None = 
 
 
 def _blacklist_outstanding_refresh_tokens(user) -> None:
-    """Blacklist every outstanding refresh token for the user.
+    """Blacklist the user's live refresh tokens (login; audit L-10)."""
+    from .token_revocation import blacklist_live_refresh_tokens
 
-    Safe to call even when there are none. Used on login and on password
-    change to invalidate previously leaked sessions.
-    """
-    try:
-        from rest_framework_simplejwt.token_blacklist.models import OutstandingToken
-    except Exception:  # pragma: no cover - app always installed in this project
-        return
-    for outstanding in OutstandingToken.objects.filter(user=user):
-        try:
-            RefreshToken(outstanding.token).blacklist()
-        except TokenError:
-            # Already blacklisted / expired; nothing to do.
-            continue
+    blacklist_live_refresh_tokens(user)
 
 
 class CookieLoginView(APIView):

@@ -278,33 +278,33 @@ function VendorModal({ vendor, onClose, onSaved }: { vendor: VendorRecord | null
             )}
             <div className="form-grid cols-2">
               <div className="field">
-                <div className="field-label">Vendor name <span className="field-req">*</span></div>
-                <input className="input" value={form.name} onChange={e => set({ name: e.target.value })} placeholder="Techno Solutions Pvt Ltd" autoComplete="off" spellCheck={false} />
+                <label className="field-label" htmlFor="vendorsview-vendor-name">Vendor name <span className="field-req">*</span></label>
+                <input id="vendorsview-vendor-name" className="input" value={form.name} onChange={e => set({ name: e.target.value })} placeholder="Techno Solutions Pvt Ltd" autoComplete="off" spellCheck={false} />
               </div>
               <div className="field">
-                <div className="field-label">Vendor code</div>
-                <input className="input" value={form.code} onChange={e => set({ code: e.target.value.toUpperCase() })} placeholder="Leave blank to auto-generate" autoComplete="off" spellCheck={false} />
+                <label className="field-label" htmlFor="vendorsview-vendor-code">Vendor code</label>
+                <input id="vendorsview-vendor-code" className="input" value={form.code} onChange={e => set({ code: e.target.value.toUpperCase() })} placeholder="Leave blank to auto-generate" autoComplete="off" spellCheck={false} />
                 <div className="field-hint">Auto-generated as VEND-0001 if left blank.</div>
               </div>
               <div className="field">
-                <div className="field-label">Contact person</div>
-                <input className="input" value={form.contact_person} onChange={e => set({ contact_person: e.target.value })} placeholder="Account manager / sales rep" autoComplete="off" spellCheck={false} />
+                <label className="field-label" htmlFor="vendorsview-contact-person">Contact person</label>
+                <input id="vendorsview-contact-person" className="input" value={form.contact_person} onChange={e => set({ contact_person: e.target.value })} placeholder="Account manager / sales rep" autoComplete="off" spellCheck={false} />
               </div>
               <div className="field">
-                <div className="field-label">Phone</div>
-                <input className="input" type="tel" value={form.phone} onChange={e => set({ phone: e.target.value })} placeholder="+92 300 1234567" autoComplete="off" />
+                <label className="field-label" htmlFor="vendorsview-phone">Phone</label>
+                <input id="vendorsview-phone" className="input" type="tel" value={form.phone} onChange={e => set({ phone: e.target.value })} placeholder="+92 300 1234567" autoComplete="off" />
               </div>
               <div className="field" style={{ gridColumn: "span 2" }}>
-                <div className="field-label">Email</div>
-                <input className="input" type="email" value={form.email} onChange={e => set({ email: e.target.value })} placeholder="sales@vendor.com" autoComplete="off" spellCheck={false} />
+                <label className="field-label" htmlFor="vendorsview-email">Email</label>
+                <input id="vendorsview-email" className="input" type="email" value={form.email} onChange={e => set({ email: e.target.value })} placeholder="sales@vendor.com" autoComplete="off" spellCheck={false} />
               </div>
               <div className="field" style={{ gridColumn: "span 2" }}>
-                <div className="field-label">Address</div>
-                <textarea className="textarea-field" rows={2} value={form.address} onChange={e => set({ address: e.target.value })} placeholder="Full postal address" autoComplete="off" spellCheck={false} />
+                <label className="field-label" htmlFor="vendorsview-address">Address</label>
+                <textarea id="vendorsview-address" className="textarea-field" rows={2} value={form.address} onChange={e => set({ address: e.target.value })} placeholder="Full postal address" autoComplete="off" spellCheck={false} />
               </div>
               <div className="field">
-                <div className="field-label">Tax / NTN number</div>
-                <input className="input" value={form.tax_number} onChange={e => set({ tax_number: e.target.value })} placeholder="Optional" autoComplete="off" spellCheck={false} />
+                <label className="field-label" htmlFor="vendorsview-tax-ntn-number">Tax / NTN number</label>
+                <input id="vendorsview-tax-ntn-number" className="input" value={form.tax_number} onChange={e => set({ tax_number: e.target.value })} placeholder="Optional" autoComplete="off" spellCheck={false} />
               </div>
               <div className="field">
                 <div className="field-label">Active state</div>
@@ -314,8 +314,8 @@ function VendorModal({ vendor, onClose, onSaved }: { vendor: VendorRecord | null
                 </div>
               </div>
               <div className="field" style={{ gridColumn: "span 2" }}>
-                <div className="field-label">Notes</div>
-                <textarea className="textarea-field" rows={2} value={form.notes} onChange={e => set({ notes: e.target.value })} placeholder="Internal notes about this vendor" autoComplete="off" spellCheck={false} />
+                <label className="field-label" htmlFor="vendorsview-notes">Notes</label>
+                <textarea id="vendorsview-notes" className="textarea-field" rows={2} value={form.notes} onChange={e => set({ notes: e.target.value })} placeholder="Internal notes about this vendor" autoComplete="off" spellCheck={false} />
               </div>
             </div>
           </div>

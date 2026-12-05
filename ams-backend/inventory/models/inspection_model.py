@@ -1,4 +1,5 @@
 from django.db import models
+from django.db.models.functions import Lower
 from django.contrib.auth.models import User
 from django.core.validators import MinValueValidator
 from django.core.exceptions import ValidationError
@@ -130,6 +131,10 @@ class InspectionCertificate(models.Model):
             models.Index(fields=['stage'], name='inspection_stage_idx'),
             models.Index(fields=['status'], name='inspection_status_idx'),
             models.Index(fields=['department', 'stage'], name='inspection_dept_stage_idx'),
+        ]
+        constraints = [
+            # Case-insensitive, matching the iexact lookups that use it (audit L-9).
+            models.UniqueConstraint(Lower('contract_no'), name='inspection_contract_no_ci_unique'),
         ]
         permissions = [
             ("initiate_inspection", "Can initiate inspection"),

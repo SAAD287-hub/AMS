@@ -33,7 +33,7 @@ from notifications.services import (
     notify_stock_entry_acknowledged,
 )
 
-from .utils import ScopedViewSetMixin, lock_for_update
+from .utils import ScopedViewSetMixin, lock_for_update, query_id
 from ..services.dashboard_summary import monthly_counts, request_timezone, scoped
 
 class PersonViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
@@ -471,7 +471,11 @@ class StockEntryViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
                             'ack_page_number': entry_item.ack_page_number,
                         }
 
-                accepted_quantity = entry_item.quantity if instance.entry_type == 'RETURN' else int(accepted_info.get('quantity', entry_item.quantity))
+                # A non-numeric quantity or instance id is a 400, not a 500 (audit L-3).
+                try:
+                    accepted_quantity = entry_item.quantity if instance.entry_type == 'RETURN' else int(accepted_info.get('quantity', entry_item.quantity))
+                except (TypeError, ValueError):
+                    return Response({'detail': f'Accepted quantity for item {entry_item.id} must be a whole number.'}, status=400)
                 if accepted_quantity < 1 or accepted_quantity > entry_item.quantity:
                     return Response({'detail': f'Accepted quantity for item {entry_item.id} must be between 1 and {entry_item.quantity}.'}, status=400)
 
@@ -494,7 +498,10 @@ class StockEntryViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
 
                 current_instance_ids = set(entry_item.instances.values_list('id', flat=True))
                 if current_instance_ids:
-                    accepted_instance_ids = set(map(int, accepted_instance_ids)) if accepted_instance_ids else current_instance_ids
+                    try:
+                        accepted_instance_ids = set(map(int, accepted_instance_ids)) if accepted_instance_ids else current_instance_ids
+                    except (TypeError, ValueError):
+                        return Response({'detail': f'Accepted instances for item {entry_item.id} must be instance ids.'}, status=400)
                     if not accepted_instance_ids.issubset(current_instance_ids):
                         return Response({'detail': f'Accepted instances for item {entry_item.id} must belong to the entry item.'}, status=400)
                     if len(accepted_instance_ids) != accepted_quantity:
@@ -764,7 +771,12 @@ class StockEntryViewSet(ScopedViewSetMixin, viewsets.ModelViewSet):
         entry_type = self.request.query_params.get('entry_type')
         if entry_type:
             queryset = queryset.filter(entry_type=entry_type)
-        reference_entry = self.request.query_params.get('reference_entry')
+        # Plain list only: the movements action reads ?status= as the effective
+        # status of an issue/receipt pair (audit P-2).
+        entry_status = self.request.query_params.get('status')
+        if self.action == 'list' and entry_status and entry_status != 'all':
+            queryset = queryset.filter(status=entry_status)
+        reference_entry = query_id(self.request, 'reference_entry')
         if reference_entry:
             queryset = queryset.filter(reference_entry_id=reference_entry)
         raw_ids = self.request.query_params.get('ids')

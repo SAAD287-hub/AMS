@@ -1,7 +1,7 @@
 "use client";
 import { fetchAllPages, loadStoreInventory, loadMovementPage, loadSelectedItemInventory } from "@/lib/stockEntryData";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, useId } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Topbar } from "@/components/Topbar";
 import { ListPagination } from "@/components/ListPagination";
@@ -245,9 +245,10 @@ function Alert({
 }
 
 function Field({ label, required, error, hint, children, span = 1 }: { label: string; required?: boolean; error?: string; hint?: string; children: ReactNode; span?: number }) {
+  const labelId = useId();
   return (
-    <div className={"field" + (error ? " has-error" : "")} style={{ gridColumn: `span ${span}` }}>
-      <div className="field-label">{label}{required && <span className="field-req">*</span>}</div>
+    <div role="group" aria-labelledby={labelId} className={"field" + (error ? " has-error" : "")} style={{ gridColumn: `span ${span}` }}>
+      <div className="field-label" id={labelId}>{label}{required && <span className="field-req">*</span>}</div>
       {children}
       {error ? <div className="field-error">{error}</div> : hint ? <div className="field-hint">{hint}</div> : null}
     </div>
@@ -1642,8 +1643,8 @@ function StockEntryModal({ open, mode, entry, refs: baseRefs, refsLoading: baseR
                     <div style={{ padding: "8px 12px", background: "var(--danger-weak)", border: "1px solid color-mix(in oklch, var(--danger) 30%, transparent)", borderRadius: "var(--radius)", color: "var(--danger)", fontSize: 13 }}>{newRegisterError}</div>
                   )}
                   <div className="field">
-                    <div className="field-label">Register number <span className="field-req">*</span></div>
-                    <input className="input" value={newRegisterNumber} onChange={e => setNewRegisterNumber(e.target.value.toUpperCase())} placeholder="e.g. REG-001" autoFocus spellCheck={false} />
+                    <label className="field-label" htmlFor="stockentriesview-register-number">Register number <span className="field-req">*</span></label>
+                    <input id="stockentriesview-register-number" className="input" value={newRegisterNumber} onChange={e => setNewRegisterNumber(e.target.value.toUpperCase())} placeholder="e.g. REG-001" autoFocus spellCheck={false} />
                     <div className="field-hint">Short unique label for this store&apos;s register book.</div>
                   </div>
                 </div>

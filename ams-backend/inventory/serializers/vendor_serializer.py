@@ -1,8 +1,12 @@
 from rest_framework import serializers
 from ..models.vendor_model import Vendor
+from .uniqueness import reject_case_duplicate
 
 
 class VendorSerializer(serializers.ModelSerializer):
+    def validate_name(self, value):
+        return reject_case_duplicate(self, Vendor, 'name', value, 'A vendor with this name already exists.')
+
     created_by_name = serializers.SerializerMethodField()
 
     def get_created_by_name(self, obj):

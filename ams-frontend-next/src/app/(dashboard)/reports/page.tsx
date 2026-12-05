@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Topbar } from "@/components/Topbar";
 import { ThemedSelect, type ThemedSelectOption } from "@/components/ThemedSelect";
 import { ApiError, apiFetch, fetchAllPages } from "@/lib/api";
+import { filterSourcesFor, movementHistoryPath, PENDING_ENTRIES_PATH, REPORT_FILTER_SOURCE_PATHS, type ReportFilterSource } from "@/lib/reportFilterSources";
 import { formatStockEntryKind, type EntryType } from "@/lib/stockEntryLabels";
 import { useAuth } from "@/contexts/AuthContext";
 import { ADMIN_PERMISSIONS } from "@/lib/adminPermissions";
@@ -807,7 +808,8 @@ function filterPendingEntries(entries: StockEntry[], filters?: PendingAcknowledg
 }
 
 async function pendingAcknowledgementReport(filters?: PendingAcknowledgementFilters): Promise<ReportView> {
-  const entries = await fetchList<StockEntry>("/api/inventory/stock-entries/");
+  // Only PENDING_ACK rows, filtered by the server (audit P-2).
+  const entries = await fetchList<StockEntry>(PENDING_ENTRIES_PATH);
   const pending = filterPendingEntries(entries, filters);
 
   return {
@@ -985,7 +987,9 @@ function movementDestination(row: MovementHistory) {
 }
 
 async function movementLedgerReport(filters?: MovementLedgerFilters): Promise<ReportView> {
-  const rows = filterMovementRows(await fetchList<MovementHistory>("/api/inventory/movement-history/"), filters);
+  // Location and batch are filtered by the server (audit P-2); the client
+  // filter below still applies the date and text filters.
+  const rows = filterMovementRows(await fetchList<MovementHistory>(movementHistoryPath(filters)), filters);
   const qty = rows.reduce((sum, row) => sum + n(row.quantity), 0);
   return {
     metrics: [
@@ -1816,44 +1820,34 @@ export default function ReportsPage() {
     }
   }, []);
 
+  // Filter-panel lists load the first time their report is selected, not all
+  // at once when the page opens (audit P-2). The rows are page-level state,
+  // so a load that finishes after the user moves to another report is kept.
+  const loadedFilterSources = useRef(new Set<ReportFilterSource>());
   useEffect(() => {
     if (authLoading || !canViewReports) return;
-    let active = true;
-    async function loadPendingFilterEntries() {
-      try {
-        const rows = await fetchList<StockEntry>("/api/inventory/stock-entries/");
-        if (active) setPendingEntriesForFilters(rows.filter(entry => entry.status === "PENDING_ACK"));
-      } catch {
-        if (active) setPendingEntriesForFilters([]);
-      }
-    }
-    void loadPendingFilterEntries();
-    return () => {
-      active = false;
-    };
-  }, [authLoading, canViewReports]);
-
-  useEffect(() => {
-    if (authLoading || !canViewReports) return;
-    let active = true;
-    async function loadFilterRows() {
-      const [allocations, movements, corrections, inspections] = await Promise.allSettled([
-        fetchList<StockAllocation>("/api/inventory/stock-allocations/"),
-        fetchList<MovementHistory>("/api/inventory/movement-history/"),
-        fetchList<StockCorrection>("/api/inventory/stock-corrections/"),
-        fetchList<InspectionCertificate>("/api/inventory/inspections/"),
-      ]);
-      if (!active) return;
-      setAssetRowsForFilters(allocations.status === "fulfilled" ? allocations.value : []);
-      setMovementRowsForFilters(movements.status === "fulfilled" ? movements.value : []);
-      setCorrectionRowsForFilters(corrections.status === "fulfilled" ? corrections.value : []);
-      setInspectionRowsForFilters(inspections.status === "fulfilled" ? inspections.value : []);
-    }
-    void loadFilterRows();
-    return () => {
-      active = false;
-    };
-  }, [authLoading, canViewReports]);
+    const needed = filterSourcesFor(selected.id).filter(source => !loadedFilterSources.current.has(source));
+    needed.forEach(source => {
+      loadedFilterSources.current.add(source);
+      const path = REPORT_FILTER_SOURCE_PATHS[source];
+      const load = async () => {
+        if (source === "pendingEntries") {
+          const rows = await fetchList<StockEntry>(path);
+          setPendingEntriesForFilters(rows.filter(entry => entry.status === "PENDING_ACK"));
+        } else if (source === "allocations") {
+          setAssetRowsForFilters(await fetchList<StockAllocation>(path));
+        } else if (source === "movements") {
+          setMovementRowsForFilters(await fetchList<MovementHistory>(path));
+        } else if (source === "corrections") {
+          setCorrectionRowsForFilters(await fetchList<StockCorrection>(path));
+        } else {
+          setInspectionRowsForFilters(await fetchList<InspectionCertificate>(path));
+        }
+      };
+      // On failure the dropdown stays empty and selecting the report again retries.
+      load().catch(() => loadedFilterSources.current.delete(source));
+    });
+  }, [authLoading, canViewReports, selected.id]);
 
   useEffect(() => {
     if (authLoading || !canViewReports) return;

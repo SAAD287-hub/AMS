@@ -87,14 +87,6 @@ interface MaintenanceWorkOrderRecord {
   created_at?: string | null;
 }
 
-interface DepreciationAssetRecord {
-  id: number;
-  asset_number?: string | null;
-  item_name?: string | null;
-  status?: string | null;
-  closing_value?: string | number | null;
-}
-
 /** One month of a module summary's `activity`; `month` is "YYYY-MM". */
 interface MonthCount {
   month: string;
@@ -130,7 +122,6 @@ interface DashboardData {
   stockEntries: StockEntryRecord[];
   inspections: InspectionRecord[];
   maintenance: MaintenanceWorkOrderRecord[];
-  depreciationAssets: DepreciationAssetRecord[];
   stockEntrySummary: StockEntrySummary | null;
   inspectionSummary: InspectionSummary | null;
   maintenanceSummary: MaintenanceSummary | null;
@@ -193,7 +184,6 @@ const EMPTY_DATA: DashboardData = {
   stockEntries: [],
   inspections: [],
   maintenance: [],
-  depreciationAssets: [],
   stockEntrySummary: null,
   inspectionSummary: null,
   maintenanceSummary: null,
@@ -512,7 +502,6 @@ export default function DashboardPage() {
         stockEntries,
         inspections,
         maintenance,
-        depreciationAssets,
         stockEntrySummary,
         inspectionSummary,
         maintenanceSummary,
@@ -521,7 +510,6 @@ export default function DashboardPage() {
         access.stockEntries ? safeList<StockEntryRecord>("/api/inventory/stock-entries/?page_size=10") : Promise.resolve([]),
         access.inspections ? safeList<InspectionRecord>("/api/inventory/inspections/?page_size=10") : Promise.resolve([]),
         access.maintenance ? safeList<MaintenanceWorkOrderRecord>("/api/inventory/maintenance/work-orders/?page_size=10") : Promise.resolve([]),
-        access.depreciation ? safeList<DepreciationAssetRecord>("/api/inventory/depreciation/assets/?page_size=200") : Promise.resolve([]),
         access.stockEntries ? safeGet<StockEntrySummary>(`/api/inventory/stock-entries/summary/${tzQuery}`) : Promise.resolve(null),
         access.inspections ? safeGet<InspectionSummary>(`/api/inventory/inspections/summary/${tzQuery}`) : Promise.resolve(null),
         access.maintenance ? safeGet<MaintenanceSummary>(`/api/inventory/maintenance/work-orders/summary/${tzQuery}`) : Promise.resolve(null),
@@ -532,7 +520,6 @@ export default function DashboardPage() {
           stockEntries,
           inspections,
           maintenance,
-          depreciationAssets,
           stockEntrySummary,
           inspectionSummary,
           maintenanceSummary,

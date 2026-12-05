@@ -74,7 +74,7 @@ export default function LoginPage() {
 
           <form className="login-form" onSubmit={handleSubmit}>
             <div className="field">
-              <label className="field-label">Username or Employee ID</label>
+              <label className="field-label" htmlFor="login-username">Username or Employee ID</label>
               <div className="input-wrap">
                 <span className="input-icon">
                   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
@@ -83,6 +83,9 @@ export default function LoginPage() {
                   </svg>
                 </span>
                 <input
+                  id="login-username"
+                  name="username"
+                  autoComplete="username"
                   className="input has-icon"
                   placeholder="e.g. a.siddiqui or NED-2014-0342"
                   value={username}
@@ -95,7 +98,7 @@ export default function LoginPage() {
 
             <div className="field">
               <div className="field-label-row">
-                <label className="field-label">Password</label>
+                <label className="field-label" htmlFor="login-password">Password</label>
                 <a href="#" className="field-link">Forgot?</a>
               </div>
               <div className="input-wrap">
@@ -105,6 +108,9 @@ export default function LoginPage() {
                   </svg>
                 </span>
                 <input
+                  id="login-password"
+                  name="password"
+                  autoComplete="current-password"
                   className="input has-icon has-trail"
                   type={showPw ? "text" : "password"}
                   placeholder="••••••••••••"
@@ -113,7 +119,7 @@ export default function LoginPage() {
                   required
                   suppressHydrationWarning
                 />
-                <button type="button" className="input-trail" onClick={() => setShowPw(!showPw)} suppressHydrationWarning>
+                <button type="button" className="input-trail" onClick={() => setShowPw(!showPw)} aria-label={showPw ? "Hide password" : "Show password"} aria-pressed={showPw} suppressHydrationWarning>
                   {showPw ? (
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M17.94 17.94A10.07 10.07 0 0112 20c-7 0-11-8-11-8a18.45 18.45 0 015.06-5.94M9.9 4.24A9.12 9.12 0 0112 4c7 0 11 8 11 8a18.5 18.5 0 01-2.16 3.19m-6.72-1.07a3 3 0 11-4.24-4.24"/>

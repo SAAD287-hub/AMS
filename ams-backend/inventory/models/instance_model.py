@@ -3,6 +3,7 @@ import contextlib
 import contextvars
 
 from django.db import models
+from django.db.models.functions import Lower
 from django.contrib.auth.models import User
 from .item_model import Item
 from .location_model import Location
@@ -89,6 +90,8 @@ class ItemInstance(models.Model):
                 condition=models.Q(status__in=InstanceStatus.values),
                 name='iteminstance_status_valid',
             ),
+            # Case-insensitive, matching the iexact lookups that use it (audit L-9).
+            models.UniqueConstraint(Lower('serial_number'), name='iteminstance_serial_ci_unique'),
         ]
 
     def __str__(self):

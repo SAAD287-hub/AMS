@@ -1,7 +1,7 @@
 "use client";
 
 import "@/styles/stock-entry-detail.css";
-import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState, type ReactNode, useId } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { ThemedSelect } from "@/components/ThemedSelect";
@@ -445,9 +445,10 @@ function RelatedEntryLink({ entry, label }: { entry: StockEntryRecord; label: st
 }
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
+  const labelId = useId();
   return (
-    <div className="field">
-      <div className="field-label">{label}</div>
+    <div role="group" aria-labelledby={labelId} className="field">
+      <div className="field-label" id={labelId}>{label}</div>
       {children}
     </div>
   );
@@ -1770,8 +1771,8 @@ function AckForm({ entry, related, registers, instances, onDone, onCancel }: { e
                   <div style={{ padding: "8px 12px", background: "var(--danger-weak)", border: "1px solid color-mix(in oklch, var(--danger) 30%, transparent)", borderRadius: "var(--radius)", color: "var(--danger)", fontSize: 13 }}>{newRegisterError}</div>
                 )}
                 <div className="field">
-                  <div className="field-label">Register number <span className="field-req">*</span></div>
-                  <input className="input" value={newRegisterNumber} onChange={e => setNewRegisterNumber(e.target.value.toUpperCase())} placeholder="e.g. CSIT-REG-001" autoFocus spellCheck={false} />
+                  <label className="field-label" htmlFor="stock-entry-register-number">Register number <span className="field-req">*</span></label>
+                  <input id="stock-entry-register-number" className="input" value={newRegisterNumber} onChange={e => setNewRegisterNumber(e.target.value.toUpperCase())} placeholder="e.g. CSIT-REG-001" autoFocus spellCheck={false} />
                   <div className="field-hint">Short unique label for this store&apos;s register book.</div>
                 </div>
               </div>

@@ -83,4 +83,34 @@ describe('voice provider routes', () => {
     expect(response.status).toBe(413);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it('does not name server env vars when a provider key is missing (audit L-15)', async () => {
+    vi.stubEnv('GOOGLE_TRANSLATE_API_KEY', '');
+    vi.stubEnv('GROQ_API_KEY', '');
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ allowed: true })));
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const translated = await translate(request(JSON.stringify({ text: 'Salam', target: 'en' })));
+    expect(translated.status).toBe(503);
+    expect(await translated.text()).not.toContain('GOOGLE_TRANSLATE_API_KEY');
+    const form = new FormData();
+    form.append('audio', new Blob(['abc'], { type: 'audio/webm' }), 'a.webm');
+    const transcribed = await transcribe(new NextRequest('http://localhost:3000/api/copilot/voice/transcribe', {
+      method: 'POST', body: form, headers: { Origin: 'http://localhost:3000', Cookie: 'ams_access=valid; csrftoken=csrf', 'X-CSRFToken': 'csrf' },
+    }));
+    expect(transcribed.status).toBe(503);
+    expect(await transcribed.text()).not.toContain('GROQ_API_KEY');
+    expect(log.mock.calls.flat().join(' ')).toContain('GROQ_API_KEY');
+    log.mockRestore();
+  });
+
+  it('accepts the public origin from APP_ORIGIN behind a TLS proxy (audit L-15)', async () => {
+    vi.stubEnv('GOOGLE_TRANSLATE_API_KEY', 'provider-test-key');
+    vi.stubEnv('APP_ORIGIN', 'https://ams.example.edu');
+    vi.stubGlobal('fetch', vi.fn(async (url) => String(url).includes('/auth/voice-permit/')
+      ? Response.json({ allowed: true })
+      : Response.json({ data: { translations: [{ translatedText: 'Hello' }] } })));
+    const body = JSON.stringify({ text: 'Salam', target: 'en' });
+    expect((await translate(request(body, { Origin: 'https://ams.example.edu' }))).status).toBe(200);
+    expect((await translate(request(body, { Origin: 'http://localhost:3000' }))).status).toBe(403);
+  });
 });

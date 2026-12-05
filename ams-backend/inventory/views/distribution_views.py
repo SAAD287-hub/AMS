@@ -10,6 +10,7 @@ from ..serializers.distribution_serializer import StockRecordSerializer
 from ..permissions import ItemReadPermission
 
 from .utils import (
+    query_id,
     ScopedViewSetMixin,
     get_item_scope_locations,
     get_item_scope_options,
@@ -342,11 +343,11 @@ class StockRecordViewSet(ScopedViewSetMixin, viewsets.ReadOnlyModelViewSet):
             'location__tags',
         )
         
-        item_id = self.request.query_params.get('item')
+        item_id = query_id(self.request, 'item')
         if item_id:
             queryset = queryset.filter(item_id=item_id)
             
-        location_id = self.request.query_params.get('location')
+        location_id = query_id(self.request, 'location')
         if location_id:
             queryset = queryset.filter(location_id=location_id)
             
@@ -367,10 +368,10 @@ class StockRecordViewSet(ScopedViewSetMixin, viewsets.ReadOnlyModelViewSet):
 
     @action(detail=False, methods=['get'])
     def hierarchical(self, request):
-        item_id = request.query_params.get('item')
+        item_id = query_id(request, 'item')
         if not item_id:
             return Response({"error": "Item ID is required"}, status=400)
-        batch_id = request.query_params.get('batch')
+        batch_id = query_id(request, 'batch')
         return Response(
             build_hierarchical_distribution(
                 request.user,

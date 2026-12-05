@@ -1,5 +1,7 @@
 # pyright: reportArgumentType=false, reportAttributeAccessIssue=false, reportCallIssue=false
 from django.db import models, transaction
+from django.db.models.functions import Lower
+from .code_generation import save_retrying_generated_code
 from django.contrib.auth.models import User
 from django.core.exceptions import ValidationError
 import logging
@@ -55,6 +57,10 @@ class LocationTag(models.Model):
 
     class Meta:
         ordering = ['name']
+        constraints = [
+            # Case-insensitive, matching the iexact lookups that use it (audit L-9).
+            models.UniqueConstraint(Lower('name'), name='locationtag_name_ci_unique'),
+        ]
         indexes = [
             models.Index(fields=['code']),
             models.Index(fields=['category']),
@@ -65,10 +71,15 @@ class LocationTag(models.Model):
         return self.name
 
     def save(self, *args, **kwargs):
-        if not self.code:
-            self.code = self.generate_tag_code()
         if not self.color:
             self.color = TAG_COLOR_PALETTE[(LocationTag.objects.count()) % len(TAG_COLOR_PALETTE)]
+        if not self.code:
+            self.code = self.generate_tag_code()
+
+            def regenerate():
+                self.code = self.generate_tag_code()
+
+            return save_retrying_generated_code(lambda: super(LocationTag, self).save(*args, **kwargs), regenerate)
         super().save(*args, **kwargs)
 
     def generate_tag_code(self):
@@ -142,6 +153,10 @@ class Location(models.Model):
 
     class Meta:
         ordering = ['name']
+        constraints = [
+            # Case-insensitive, matching the iexact lookups that use it (audit L-9).
+            models.UniqueConstraint(Lower('name'), name='location_name_ci_unique'),
+        ]
         permissions = [
             ("view_locations", "Can view locations module"),
             ("create_locations", "Can create locations module records"),
@@ -234,7 +249,8 @@ class Location(models.Model):
                     ),
                 })
 
-        if not self.code:
+        code_generated = not self.code
+        if code_generated:
             self.code = self.generate_location_code()
 
         old_path = None
@@ -250,6 +266,14 @@ class Location(models.Model):
 
         update_fields = kwargs.get('update_fields')
         path_saved = update_fields is None or 'hierarchy_path' in update_fields
+        if code_generated and self.pk is None:
+            def regenerate():
+                self.code = self.generate_location_code()
+                self.hierarchy_path = (
+                    f"{self.parent_location.hierarchy_path}/{self.code}" if self.parent_location else self.code
+                )
+
+            return save_retrying_generated_code(lambda: super(Location, self).save(*args, **kwargs), regenerate)
         with transaction.atomic():
             super().save(*args, **kwargs)
             if path_saved and old_path is not None and old_path != self.hierarchy_path:

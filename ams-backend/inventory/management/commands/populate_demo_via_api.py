@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib.auth.models import User
 from django.core.management.base import BaseCommand, CommandError
 
@@ -31,8 +32,19 @@ class Command(BaseCommand):
         parser.add_argument("--depreciation-run-count", type=int, default=20)
         parser.add_argument("--asset-adjustments", type=int, default=20)
         parser.add_argument("--user-password", default=DEFAULT_DEMO_PASSWORD, help="Password assigned to seeded demo users.")
+        parser.add_argument(
+            "--force", action="store_true",
+            help="Run even though DEBUG is off. The seeded staff accounts share one known password.",
+        )
 
     def handle(self, *args, **options):
+        # Demo users all get the same, published password, so a run against a
+        # live database creates working staff logins (audit L-13).
+        if not settings.DEBUG and not options.get("force"):
+            raise CommandError(
+                "DEBUG is off, so this looks like a live system. Demo seeding creates staff accounts "
+                "with a shared known password. Pass --force to run it anyway."
+            )
         username = options.get("username")
         if username:
             user = User.objects.filter(username=username, is_superuser=True).first()

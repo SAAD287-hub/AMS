@@ -271,13 +271,13 @@ function TagsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
                   <div className="form-section-body">
                     <div className="form-grid cols-2">
                       <div className={"field" + (nameError ? " has-error" : "")}>
-                        <div className="field-label">Tag name<span className="field-req">*</span></div>
-                        <input value={form.name} onChange={event => setForm(prev => ({ ...prev, name: event.target.value }))} onBlur={() => setTouched(prev => new Set(prev).add("name"))} placeholder="Enter tag name" />
+                        <label className="field-label" htmlFor="locationlistview-tag-name">Tag name<span className="field-req">*</span></label>
+                        <input id="locationlistview-tag-name" value={form.name} onChange={event => setForm(prev => ({ ...prev, name: event.target.value }))} onBlur={() => setTouched(prev => new Set(prev).add("name"))} placeholder="Enter tag name" />
                         {nameError ? <div className="field-error">{nameError}</div> : null}
                       </div>
                       <div className="field">
-                        <div className="field-label">Tag code</div>
-                        <input value={form.code} onChange={event => setForm(prev => ({ ...prev, code: event.target.value.toUpperCase() }))} placeholder="Optional code" />
+                        <label className="field-label" htmlFor="locationlistview-tag-code">Tag code</label>
+                        <input id="locationlistview-tag-code" value={form.code} onChange={event => setForm(prev => ({ ...prev, code: event.target.value.toUpperCase() }))} placeholder="Optional code" />
                         <div className="field-hint">Leave blank to auto-generate.</div>
                       </div>
                       <div className="field">

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getGroqAudioUrl } from "@/lib/voiceAudio";
-import { authorizeVoice, BodyTooLarge, readLimitedBody } from '@/lib/voiceRouteSecurity';
+import { authorizeVoice, providerUnavailable, BodyTooLarge, readLimitedBody } from '@/lib/voiceRouteSecurity';
 
 export const runtime = "nodejs";
 
@@ -25,12 +25,7 @@ export async function POST(request: NextRequest) {
   const denied = await authorizeVoice(request);
   if (denied) return denied;
   const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    return jsonError(
-      "GROQ_API_KEY is not configured on the AMS frontend server.",
-      500,
-    );
-  }
+  if (!apiKey) return providerUnavailable("GROQ_API_KEY", "Voice transcription");
 
   let body: FormData;
   try {

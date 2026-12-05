@@ -11,6 +11,8 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 """
 
 from pathlib import Path
+
+from django.core.exceptions import ImproperlyConfigured
 from decouple import config, Csv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -250,6 +252,21 @@ VOICE_DAILY_LIMIT = config('VOICE_DAILY_LIMIT', default=200, cast=int)
 # Assistant chat requests per user per day (audit M-23); each one sends
 # inventory data the user can see to the external model provider.
 AI_CHAT_DAILY_LIMIT = config('AI_CHAT_DAILY_LIMIT', default=200, cast=int)
+
+# Throttle counters live in the cache (audit L-12). The default, per-process
+# memory, is right for one process; with several workers each keeps its own
+# counts, so limits multiply and reset on restart. CACHE_BACKEND=database
+# shares them through PostgreSQL (run `manage.py createcachetable` once).
+CACHE_BACKEND = config('CACHE_BACKEND', default='locmem')
+if CACHE_BACKEND == 'database':
+    CACHES = {'default': {
+        'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
+        'LOCATION': 'ams_cache',
+    }}
+elif CACHE_BACKEND == 'locmem':
+    CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache'}}
+else:
+    raise ImproperlyConfigured("CACHE_BACKEND must be 'locmem' or 'database'.")
 
 CSRF_TRUSTED_ORIGINS = config(
     'CSRF_TRUSTED_ORIGINS',

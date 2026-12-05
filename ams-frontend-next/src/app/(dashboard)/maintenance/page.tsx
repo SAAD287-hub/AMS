@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useState, type FormEvent, type ReactNode, useId } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ListPagination } from "@/components/ListPagination";
 import { ThemedSelect, type ThemedSelectOption } from "@/components/ThemedSelect";
@@ -211,9 +211,10 @@ function buildPayload(source: object, omit: string[] = []) {
 }
 
 function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+  const labelId = useId();
   return (
-    <div className="field">
-      <div className="field-label">{label}</div>
+    <div role="group" aria-labelledby={labelId} className="field">
+      <div className="field-label" id={labelId}>{label}</div>
       {children}
       {hint ? <div className="field-hint">{hint}</div> : null}
     </div>
